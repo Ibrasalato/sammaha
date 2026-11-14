@@ -16,6 +16,51 @@ import { followed, watchTick } from '../lib/follow'
 import { Capacitor } from '@capacitor/core'
 import { haptic, lockEnabled, verifyOwner } from '../lib/device'
 
+/** after publishing: when the App Store has a newer version, offer it once per launch */
+let updateChecked = false
+function UpdatePrompt() {
+  const [store, setStore] = useState<{ version: string; url: string } | null>(null)
+  useEffect(() => {
+    if (updateChecked || !Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'ios') return
+    updateChecked = true
+    ;(async () => {
+      try {
+        const [{ App }, { CapacitorHttp }] = await Promise.all([import('@capacitor/app'), import('@capacitor/core')])
+        const info = await App.getInfo()
+        const r = await CapacitorHttp.get({ url: `https://itunes.apple.com/lookup?bundleId=${info.id}&country=sa&t=${Date.now()}` })
+        const hit = (typeof r.data === 'string' ? JSON.parse(r.data) : r.data)?.results?.[0]
+        if (!hit?.version) return
+        const newer = (a: string, b: string) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0) } return false }
+        if (newer(hit.version, info.version)) setStore({ version: hit.version, url: hit.trackViewUrl })
+      } catch { /* offline or not published yet */ }
+    })()
+  }, [])
+  return (
+    <Sheet open={!!store} onClose={() => setStore(null)} title={tr('يتوفر تحديث جديد', 'An update is available')}>
+      <p className="text-[14.5px] leading-7">{tr(`الإصدار ${store?.version ?? ''} من سمّها متاح الآن، وفيه تحسينات وإصلاحات. حدّث التطبيق للحصول على أفضل تجربة.`, `Sammha ${store?.version ?? ''} is available with improvements and fixes.`)}</p>
+      <button className="btn-primary mt-4 w-full" onClick={() => { if (store) window.open(store.url, '_system'); setStore(null) }}>{tr('حدّث الآن', 'Update now')}</button>
+      <button className="btn-ghost mt-2 w-full" onClick={() => setStore(null)}>{tr('لاحقًا', 'Later')}</button>
+    </Sheet>
+  )
+}
+
+/** a calm strip under the header while the phone has no connection */
+function OfflineBar() {
+  const [off, setOff] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false)
+  useEffect(() => {
+    const on = () => setOff(false), offf = () => setOff(true)
+    window.addEventListener('online', on); window.addEventListener('offline', offf)
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', offf) }
+  }, [])
+  if (!off) return null
+  return (
+    <div role="status" className="sticky top-[calc(env(safe-area-inset-top)+56px)] z-[29] mx-3 mt-2 flex items-center gap-2 rounded-2xl bg-ink px-4 py-2.5 text-[13.5px] font-bold text-paper shadow-lg">
+      <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M2 8.8a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16.1a5 5 0 017 0M12 20h.01M3 3l18 18" /></svg>
+      <span className="flex-1">{tr('لا يوجد اتصال بالإنترنت. سنحدّث البيانات عند عودة الاتصال.', 'No internet connection. Data refreshes when you are back online.')}</span>
+    </div>
+  )
+}
+
 /** pull down at the top of a screen to reload it (the screen remounts and fetches again) */
 function usePullRefresh(onRefresh: () => void) {
   const [pull, setPull] = useState(0)
@@ -214,6 +259,8 @@ export function NativeShell({ nav, title }: { nav: NavItem[]; title: string }) {
           <button className="font-bold text-pine underline" onClick={async () => { try { setUser(await api.stopActing()); navigate('/dashboard/settings?tab=delegation') } catch { setUser(null); navigate('/') } }}>{tr('العودة إلى حسابي', 'Back to my account')}</button>
         </div>
       )}
+      <OfflineBar />
+      <UpdatePrompt />
       <main ref={scroller} className="app-main"><Outlet key={rk} /></main>
       <PullHint pull={pull} />
       <AppLock active={user?.role === 'owner'} />
@@ -282,6 +329,8 @@ export function NativePublicLayout() {
         </header>
       ) : <TopBar title={title} back={deep} start={user ? <Link to={user.role === 'owner' ? '/dashboard/account' : '/admin/account'} aria-label={tr('حسابي', 'My account')}><Avatar name={user.fullName} src={user.avatarUrl} size={40} ring /></Link> : <Link to="/" aria-label={tr('الرئيسية', 'Home')}><Logo className="h-9" /></Link>}>{user ? <NotificationBell /> : <LangSwitch className="app-pill" />}</TopBar>}
       <SiteBanner />
+      <OfflineBar />
+      <UpdatePrompt />
       <main className="app-main"><Outlet key={prk} /></main>
       <PullHint pull={ppull} />
       <AppLock active={user?.role === 'owner'} />

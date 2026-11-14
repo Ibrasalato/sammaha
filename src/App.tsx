@@ -15,25 +15,26 @@ import type { Role } from './lib/types'
 import { canAny } from './lib/permissions'
 import { OwnerDirectory } from './components/OwnerCell'
 import type { Permission } from './lib/permissions'
-import About from './pages/About'
-import AuctionDetail from './pages/AuctionDetail'
-import Auctions from './pages/Auctions'
 import { Login, Signup, StaffLogin } from './pages/Auth'
-import { Faq, Privacy, Refund, Terms } from './pages/Content'
-import { Contact, TrackTicket } from './pages/Support'
 import { ChatWidget } from './components/ChatWidget'
-import Events from './pages/Events'
-import Home from './pages/Home'
-import Invest from './pages/Invest'
-import Market from './pages/Market'
-import ReservedNames from './pages/ReservedNames'
-import Verify from './pages/Verify'
-import { OwnerSettings, StaffSettings } from './pages/Settings'
 import { STAFF_LOGIN_PATH } from './lib/config'
 
 // Dashboards load on demand, so the public site stays light on phones.
 type Mod = Record<string, ComponentType>
 const pick = (load: () => Promise<unknown>, name: string) => lazy(() => load().then((m) => ({ default: (m as Mod)[name] })))
+const About = pick(() => import('./pages/About'), 'default')
+const AuctionDetail = pick(() => import('./pages/AuctionDetail'), 'default')
+const Auctions = pick(() => import('./pages/Auctions'), 'default')
+const contentMod = () => import('./pages/Content')
+const Faq = pick(contentMod, 'Faq'), Privacy = pick(contentMod, 'Privacy'), Refund = pick(contentMod, 'Refund'), Terms = pick(contentMod, 'Terms')
+const Contact = pick(() => import('./pages/Support'), 'Contact'), TrackTicket = pick(() => import('./pages/Support'), 'TrackTicket')
+const Events = pick(() => import('./pages/Events'), 'default')
+const Home = pick(() => import('./pages/Home'), 'default')
+const Invest = pick(() => import('./pages/Invest'), 'default')
+const Market = pick(() => import('./pages/Market'), 'default')
+const ReservedNames = pick(() => import('./pages/ReservedNames'), 'default')
+const Verify = pick(() => import('./pages/Verify'), 'default')
+const OwnerSettings = pick(() => import('./pages/Settings'), 'OwnerSettings'), StaffSettings = pick(() => import('./pages/Settings'), 'StaffSettings')
 const ownerMod = () => import('./pages/owner/Owner')
 const reqMod = () => import('./pages/owner/Requests')
 const adminMod = () => import('./pages/admin/Admin')

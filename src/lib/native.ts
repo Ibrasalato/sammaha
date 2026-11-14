@@ -69,6 +69,8 @@ export async function initNative() {
       }
       // sammha://auctions/<id> — tapped on the lock-screen live activity
       if (u.protocol === 'sammha:' && u.host === 'auctions') location.hash = `#/auctions${u.pathname}`
+      // https://<site>/#/auctions/<id> opened from a shared link (universal links, once the domain is associated)
+      if (u.protocol === 'https:' && u.hash.startsWith('#/')) location.hash = u.hash
 
     } catch { /* ignore */ }
   })

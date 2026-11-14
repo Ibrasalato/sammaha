@@ -16,7 +16,7 @@ import { IS_NATIVE } from '../lib/native'
 import { Icon } from '../components/dash'
 import { Sheet } from '../components/AppChrome'
 import { FollowBell } from '../components/Follow'
-import { BIG_BID, haptic, lockEnabled, verifyOwner } from '../lib/device'
+import { BIG_BID, haptic, lockEnabled, maybeAskReview, verifyOwner } from '../lib/device'
 import { Avatar } from '../components/Avatar'
 
 /** in the app the long sections fold away; on the website they are plain sections */
@@ -84,7 +84,7 @@ export default function AuctionDetail() {
     // a jump of more than double the current price asks once more
     if (!IS_NATIVE && value > a!.currentPrice * 2 && value - a!.currentPrice > 500 && confirm !== value) { setConfirm(value); return }
     const r = await run(api.placeBid(a!.id, value), () => tr(`تمت مزايدتك بمبلغ ${sar(value)}`, `Your bid of ${sar(value)} was placed`))
-    if (r) { setData(r); setAmount(''); void haptic('success') }
+    if (r) { setData(r); setAmount(''); void haptic('success'); void maybeAskReview() }
   }
   // in the app every bid is confirmed once in a sheet, so a stray tap never places one
   const tryBid = (v: number) => { if (IS_NATIVE) setAsk(v); else void bid(v) }

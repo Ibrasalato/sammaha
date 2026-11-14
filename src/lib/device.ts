@@ -39,3 +39,15 @@ export function lockEnabled() { try { return localStorage.getItem(KEY) === '1' }
 export function setLockEnabled(on: boolean) { try { localStorage.setItem(KEY, on ? '1' : '0') } catch { /* private mode */ } }
 /** bids at or above this amount ask for Face ID when the lock is on */
 export const BIG_BID = 5000
+
+/** the store rating prompt, once the owner has placed a few bids (Apple shows it at most a few times a year) */
+export async function maybeAskReview() {
+  if (!native()) return
+  try {
+    const n = Number(localStorage.getItem('sammha.bids.ok') || '0') + 1
+    localStorage.setItem('sammha.bids.ok', String(n))
+    if (n !== 2 && n !== 10) return
+    const { InAppReview } = await import('@capacitor-community/in-app-review')
+    setTimeout(() => { void InAppReview.requestReview().catch(() => {}) }, 2500)
+  } catch { /* not available */ }
+}
