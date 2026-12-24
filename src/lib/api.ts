@@ -93,7 +93,7 @@ export interface SammhaApi {
 
   // owner
   myRequests(): Promise<LogoRequest[]>
-  createRequest(type: NameType, names: string[]): Promise<LogoRequest>
+  createRequest(type: NameType, names: string[], acceptTerms?: boolean): Promise<LogoRequest>
   /** compound name for a name the owner holds; goes to the committee, registered directly on approval (no auction) */
   createCompoundRequest(reservedId: string, fullName: string): Promise<LogoRequest>
   /** «استثمار الاسم»: one new name; pay the study fee with payDeposit */

@@ -10,6 +10,7 @@ import { ClosedPage, useClosed } from '../../components/SettingsUi'
 import type { Candidate, LogoRequest, NameCheck, NameType } from '../../lib/types'
 import { tr } from '../../lib/i18n'
 import { localizeServerText as L } from '../../lib/serverText'
+import { TermsAgree } from '../../components/TermsAgree'
 
 const depositStateLabels = (): Record<LogoRequest['depositState'], string> => ({
   none: tr('لم يُسدَّد', 'Not paid'),
@@ -196,6 +197,7 @@ export function NewRequest() {
   const [type, setType] = useState<NameType | null>(null)
   const [names, setNames] = useState<string[]>(Array(RULES.namesPerRequest).fill(''))
   const [checks, setChecks] = useState<(NameCheck | null)[]>([])
+  const [agree, setAgree] = useState(false)
   const [created, setCreated] = useState<LogoRequest | null>(null)
   const [busy, setBusy] = useState(false)
   const paid = useRef(false)
@@ -214,9 +216,9 @@ export function NewRequest() {
   const complete = names.every((n) => n.trim()) && checks.length === names.length && checks.every(Boolean)
 
   async function submit() {
-    if (!type) return
+    if (!type || !agree) return
     setBusy(true)
-    try { setCreated(await api.createRequest(type, names)) } catch (e) { toast((e as Error).message, 'bad') } finally { setBusy(false) }
+    try { setCreated(await api.createRequest(type, names, true)) } catch (e) { toast((e as Error).message, 'bad') } finally { setBusy(false) }
   }
 
   if (closed && !created) return <ClosedPage intake="requests" title={tr('طلب شعار جديد', 'New name request')} back="/dashboard/requests" />
@@ -257,7 +259,8 @@ export function NewRequest() {
           <p className="font-semibold">{tr('ضمان المزاد', 'Auction guarantee')} {sar(RULES.depositAmount)}</p>
           <p className="text-sm text-muted">{tr(`يُعاد إلى محفظتك إن رُفض الطلب أو أُلغي أو رسا الاسم على غيرك. وإن رسا عليك تسدّد قيمته كاملة خلال ${RULES.paymentDeadlineHours} ساعة ثم يُعاد ضمانك.`, `Returned to your wallet if the request is rejected or cancelled, or someone else wins the name. If you win, pay the full price within ${RULES.paymentDeadlineHours} hours and the guarantee is returned.`)}</p>
         </div>
-        <button className="btn-gold px-6" disabled={!type || !complete || blocked || busy} onClick={submit}>{tr('رفع الطلب وسداد الضمان', 'Submit request and pay guarantee')}</button>
+        <div className="basis-full"><TermsAgree service="mark" checked={agree} onChange={setAgree} /></div>
+        <button className="btn-gold px-6" disabled={!type || !complete || blocked || busy || !agree} onClick={submit}>{tr('رفع الطلب وسداد الضمان', 'Submit request and pay guarantee')}</button>
       </section>
 
       {created && (

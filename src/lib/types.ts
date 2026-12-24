@@ -213,6 +213,8 @@ export interface LogoRequest {
   /** 'fee' = the non-refundable study fee of a name-investment request */
   depositState: 'none' | 'held' | 'applied' | 'refunded' | 'fee' | 'forfeited'
   createdAt: string
+  /** when the owner ticked «أوافق على الشروط» (requests made from the app or website form) */
+  termsAcceptedAt?: string
   submittedAt?: string
   reviewedAt?: string
   reviewerName?: string

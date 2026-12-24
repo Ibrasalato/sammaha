@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Icon } from '../../components/dash'
 import { InvoiceStatus } from '../../components/InvoiceStatus'
 import { PayModal } from '../../components/PayModal'
+import { TermsAgree } from '../../components/TermsAgree'
 import { ClosedPage, useClosed } from '../../components/SettingsUi'
 import { Empty, Loading } from '../../components/ui'
 import { NAME_TYPES, RULES, TYPE_HINT, TYPE_LABEL } from '../../lib/config'
@@ -23,6 +24,7 @@ export function NativeNewRequest() {
   const [checks, setChecks] = useState<(NameCheck | null)[]>([])
   const [created, setCreated] = useState<LogoRequest | null>(null)
   const [busy, setBusy] = useState(false)
+  const [agree, setAgree] = useState(false)
   const paid = useRef(false)
   const closed = useClosed('requests')
 
@@ -35,9 +37,9 @@ export function NativeNewRequest() {
   const blocked = checks.some((c) => c && ['exact', 'invalid', 'duplicate'].includes(c.verdict))
   const complete = names.every((n) => n.trim()) && checks.length === names.length && checks.every(Boolean)
   async function submit() {
-    if (!type) return
+    if (!type || !agree) return
     setBusy(true)
-    try { setCreated(await api.createRequest(type, names)) } catch (e) { toast((e as Error).message, 'bad') } finally { setBusy(false) }
+    try { setCreated(await api.createRequest(type, names, true)) } catch (e) { toast((e as Error).message, 'bad') } finally { setBusy(false) }
   }
   if (closed && !created) return <ClosedPage intake="requests" title={tr('طلب شعار جديد', 'New name request')} back="/dashboard/services" />
 
@@ -95,6 +97,7 @@ export function NativeNewRequest() {
             <b className="block text-[16px]">{tr('ضمان المزاد', 'Auction guarantee')} {sar(RULES.depositAmount)}</b>
             {tr('يُعاد إلى محفظتك إن رُفض الطلب أو أُلغي أو رسا الاسم على غيرك. وإن رسا عليك تسدّد قيمته خلال المهلة ثم يُعاد ضمانك.', 'Returned to your wallet if the request is declined or cancelled, or the name goes to someone else. If you win, you pay its price within the deadline and the guarantee is returned.')}
           </div>
+          <TermsAgree service="mark" checked={agree} onChange={setAgree} />
         </section>
       )}
 
@@ -102,7 +105,7 @@ export function NativeNewRequest() {
         {step > 1 && <button className="btn-ghost flex-1" onClick={() => setStep(step - 1)}>{tr('السابق', 'Back')}</button>}
         {step < 3
           ? <button className="btn-primary flex-[2]" disabled={step === 1 ? !type || !complete || blocked : false} onClick={() => setStep(step + 1)}>{tr('التالي', 'Next')} <Icon name="arrow" className="h-4 w-4 ltr:rotate-0 rtl:rotate-180" /></button>
-          : <button className="btn-gold flex-[2]" disabled={busy} onClick={submit}>{busy ? tr('جارٍ الإرسال…', 'Sending…') : tr('رفع الطلب وسداد الضمان', 'Submit and pay guarantee')}</button>}
+          : <button className="btn-gold flex-[2]" disabled={busy || !agree} onClick={submit}>{busy ? tr('جارٍ الإرسال…', 'Sending…') : tr('رفع الطلب وسداد الضمان', 'Submit and pay guarantee')}</button>}
       </div>
 
       {created && (

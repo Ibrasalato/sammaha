@@ -1695,7 +1695,7 @@ const rawApi: SammhaApi = {
     return db.requests.filter((r) => r.userId === u.id).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).map((r) => withCancel(db, r))
   }),
 
-  createRequest: (type, names) => tx((db) => {
+  createRequest: (type, names, acceptTerms) => tx((db) => {
     notBanned(db)
     const u = writer(db)
     ensureOpen('requests')
@@ -1707,6 +1707,7 @@ const rawApi: SammhaApi = {
       id: uid(db, 'q'), number: `SM-${1000 + db.requests.length + 1}`, userId: u.id, ownerName: u.fullName, type,
       candidates: checks.map((c) => ({ id: uid(db, 'c'), name: c.name.trim(), normalized: c.normalized, status: 'pending', similar: c.hits })),
       status: 'pending_payment', depositAmount: readSettings().depositAmount, depositPaid: false, depositState: 'none', createdAt: iso(now()),
+      termsAcceptedAt: acceptTerms ? iso(now()) : undefined,
     }
     db.requests.push(r)
     return r

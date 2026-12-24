@@ -356,3 +356,12 @@ html.native.dark .shadow-card, html.native.dark .shadow-sm, html.native.dark .sh
 html.native .fixed[role=dialog][aria-modal] { z-index: 70; }
 html.native body:has(.fixed[role=dialog][aria-modal]) .app-tabs, html.native body:has(.fixed[role=dialog][aria-modal]) .app-bidbar { display: none; }
 html.native .fixed[role=dialog][aria-modal] > div { padding-bottom: calc(env(safe-area-inset-bottom) + 20px); }
+
+/* dark mode: tables shown as cards (useCardTables) follow the theme, gold buttons keep dark text */
+html.native.dark table.as-cards tr { background: #18221E; border-color: #2B3833; box-shadow: none; }
+html.native.dark table.as-cards td { border-bottom-color: #2B3833; color: #E7EEEA; }
+html.native.dark table.as-cards td::before { color: #9AA8A2; }
+html.native.dark .btn-gold.btn-gold { color: #092F27; }
+/* radios and checkboxes in the brand green, not the browser's blue */
+input[type='radio'], input[type='checkbox'] { accent-color: #00513B; }
+html.native.dark input[type='radio'], html.native.dark input[type='checkbox'] { accent-color: #6FD19C; }

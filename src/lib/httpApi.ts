@@ -243,7 +243,7 @@ export const httpApi: SammhaApi = {
 
   // ───── owner ─────
   myRequests: () => get('/api/me/requests'),
-  createRequest: (type, names) => post('/api/me/requests', { type, names }),
+  createRequest: (type, names, acceptTerms) => post('/api/me/requests', { type, names, acceptTerms: !!acceptTerms }),
   createCompoundRequest: (reservedId, fullName) => post('/api/me/requests/compound', { reservedId, fullName }),
   createInvestmentRequest: (type, names) => post('/api/me/requests/investment', { type, names }),
   myInvestments: () => get('/api/me/investments'),
