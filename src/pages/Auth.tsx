@@ -1,5 +1,5 @@
 import { tr } from '../lib/i18n'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Logo } from '../components/Layout'
@@ -8,6 +8,8 @@ import { OtpForm } from '../components/OtpForm'
 import type { OtpChallenge, SignUpInput } from '../lib/api'
 import { CityField, CountrySelect, FormSection, GenderField, PhoneField, Req, maxBirthDate } from '../components/ProfileFields'
 import { IS_DEMO, SLOGAN, SUPER_ADMIN_EMAIL } from '../lib/config'
+import { IS_NATIVE } from '../lib/native'
+import { clearFaceToken, faceLoginName, hasFaceToken, haptic, readFaceToken } from '../lib/device'
 import { api, useApp } from '../lib/store'
 
 import type { User } from '../lib/types'
@@ -20,6 +22,19 @@ function useAfterAuth() {
 }
 
 function AuthFrame({ title, children }: { title: string; children: React.ReactNode }) {
+  // the app (proposal A): a deep-green welcome with the logo, the form on an ivory sheet below
+  if (IS_NATIVE) return (
+    <div className="app-auth">
+      <div className="app-auth-top">
+        <span aria-hidden className="app-hero-art" />
+        <div className="relative flex flex-col items-center"><Logo light className="h-20" /><p className="mt-2 text-[13px] text-paper/70">{tr(SLOGAN.ar, SLOGAN.en)}</p></div>
+      </div>
+      <div className="app-auth-sheet">
+        <h1 className="!text-[26px] !font-extrabold">{title}</h1>
+        <div className="mt-4">{children}</div>
+      </div>
+    </div>
+  )
   return (
     <div className="wrap py-12 lg:py-16">
       <div className="mx-auto grid max-w-5xl overflow-hidden rounded-xl border border-line bg-paper shadow-card lg:grid-cols-[1fr_1.1fr]">
@@ -54,6 +69,18 @@ export function Login() {
   const [busy, setBusy] = useState(false)
 
   const [otp, setOtp] = useState<OtpChallenge | null>(null)
+  const [show, setShow] = useState(false)
+  const [face, setFace] = useState(false)
+  useEffect(() => { void hasFaceToken().then(setFace) }, [])
+
+  async function faceSignIn() {
+    const token = await readFaceToken()
+    if (!token) return // cancelled, or Face ID changed and the entry was wiped
+    setBusy(true); setErr('')
+    try { const u = await api.resumeSession(token); await clearFaceToken(); void haptic('success'); setUser(u); done(u) } catch (x) {
+      await clearFaceToken(); setFace(false); setErr((x as Error).message)
+    } finally { setBusy(false) }
+  }
 
   async function submit(e?: FormEvent, l = login, p = password) {
     e?.preventDefault()
@@ -74,15 +101,81 @@ export function Login() {
       <form onSubmit={submit} className="space-y-4">
         {err && <ErrorBox text={err} />}
         <div><label className="label" htmlFor="l">{tr('رقم الهوية أو الجوال أو البريد الإلكتروني', 'ID, mobile number or email')}</label><input id="l" className="field" dir="ltr" autoComplete="username" value={login} onChange={(e) => setLogin(e.target.value)} required /></div>
-        <div><label className="label" htmlFor="p">{tr('كلمة المرور', 'Password')}</label><input id="p" type="password" className="field" dir="ltr" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></div>
+        <div><label className="label" htmlFor="p">{tr('كلمة المرور', 'Password')}</label><div className="relative"><input id="p" type={show ? 'text' : 'password'} className="field !pe-12" dir="ltr" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /><button type="button" className="absolute inset-y-0 end-0 grid w-12 place-items-center text-muted" onClick={() => setShow(!show)} aria-label={show ? tr('إخفاء كلمة المرور', 'Hide password') : tr('إظهار كلمة المرور', 'Show password')} aria-pressed={show}><svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" />{show && <path d="M4 4l16 16" />}</svg></button></div></div>
+        <div className="-mt-1 text-end"><Link to="/forgot-password" state={{ login }} className="text-[14px] font-bold text-pine">{tr('نسيت كلمة المرور؟', 'Forgot your password?')}</Link></div>
         <button className="btn-primary w-full" disabled={busy}>{tr('دخول', 'Sign in')}</button>
       </form>
+      {face && (
+        <button type="button" className="btn-ghost mt-3 w-full !min-h-[52px] gap-2" disabled={busy} onClick={() => void faceSignIn()}>
+          <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2M9 10v1M15 10v1M12 10v3.5h-1M9.5 16.5c1.4 1 3.6 1 5 0" /></svg>
+          {faceLoginName() ? tr(`الدخول بـ Face ID كـ ${faceLoginName()}`, `Sign in with Face ID as ${faceLoginName()}`) : tr('الدخول بـ Face ID', 'Sign in with Face ID')}
+        </button>
+      )}
       <p className="mt-5 text-center text-sm text-muted">{tr('ليس لديك حساب؟', 'No account yet?')} <Link to="/signup" className="font-semibold text-gold-deep underline underline-offset-4">{tr('أنشئ حسابًا', 'Create one')}</Link></p>
       {IS_DEMO && (
         <div className="mt-6 border-t border-line pt-5">
           <p className="mb-3 text-sm text-muted">{tr('حسابات تجريبية:', 'Demo accounts:')}</p>
           <button className="btn-ghost btn-sm w-full" disabled={busy} onClick={() => submit(undefined, '0500000001', '123456')}>{tr('دخول بحساب مالك إبل تجريبي', 'Try a demo camel-owner account')}</button>
         </div>
+      )}
+    </AuthFrame>
+  )
+}
+
+/** Forgot password: the ID, mobile or email → a code to the account's mobile → a new password, then signed in. */
+export function ForgotPassword() {
+  const { setUser, settings } = useApp()
+  const done = useAfterAuth()
+  const loc = useLocation()
+  const [login, setLogin] = useState(((loc.state ?? {}) as { login?: string }).login ?? '')
+  const [otp, setOtp] = useState<OtpChallenge | null>(null)
+  const [code, setCode] = useState('')
+  const [pw, setPw] = useState('')
+  const [pw2, setPw2] = useState('')
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const min = settings.passwordMinLength
+
+  async function start(e: FormEvent) {
+    e.preventDefault(); setBusy(true); setErr('')
+    try { setOtp(await api.forgotPassword(login)) } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
+  }
+  async function reset(e: FormEvent) {
+    e.preventDefault()
+    if (pw !== pw2) { setErr(tr('كلمتا المرور غير متطابقتين', 'The passwords do not match')); return }
+    setBusy(true); setErr('')
+    try { const u = await api.resetPassword(otp!.challenge, code, pw); setUser(u); done(u) } catch (x) {
+      const m = (x as Error).message
+      setErr(m)
+      if (/الرمز|المحاولات/.test(m)) setCode('') // a wrong or used code: back to the code step
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <AuthFrame title={tr('استعادة كلمة المرور', 'Reset your password')}>
+      {!otp ? (
+        <form onSubmit={start} className="space-y-4">
+          <p className="text-[15px] text-muted">{tr('أدخل بيانات حسابك، ونرسل رمز تحقق إلى جوالك المسجّل.', 'Enter your account details and we text a code to your registered mobile.')}</p>
+          {err && <ErrorBox text={err} />}
+          <div><label className="label" htmlFor="fl">{tr('رقم الهوية أو الجوال أو البريد الإلكتروني', 'ID, mobile number or email')}</label><input id="fl" className="field" dir="ltr" autoComplete="username" value={login} onChange={(e) => setLogin(e.target.value)} required /></div>
+          <button className="btn-primary w-full" disabled={busy || !login.trim()}>{tr('أرسل الرمز', 'Send the code')}</button>
+          <p className="text-center text-[14px]"><Link to="/login" className="font-bold text-pine">{tr('رجوع لتسجيل الدخول', 'Back to sign in')}</Link></p>
+        </form>
+      ) : !code ? (
+        <>
+          {err && <div className="mb-4"><ErrorBox text={err} /></div>}
+          <OtpForm c={otp} title={tr('أدخل رمز التحقق', 'Enter the code')} onBack={() => { setOtp(null); setErr('') }}
+            onResend={async () => { const n = await api.resendOtp(otp.challenge); setOtp(n); return n }}
+            onVerify={async (c) => { setErr(''); setCode(c) }} />
+        </>
+      ) : (
+        <form onSubmit={reset} className="space-y-4">
+          <p className="text-[15px] text-muted">{tr('اختر كلمة مرور جديدة. سيتم تسجيل خروجك من الأجهزة الأخرى.', 'Choose a new password. Your other devices will be signed out.')}</p>
+          {err && <ErrorBox text={err} />}
+          <div><label className="label" htmlFor="np">{tr('كلمة المرور الجديدة', 'New password')}</label><input id="np" type="password" className="field" dir="ltr" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} required minLength={min} /><p className="hint">{tr(`${min} أحرف على الأقل`, `At least ${min} characters`)}</p></div>
+          <div><label className="label" htmlFor="np2">{tr('تأكيد كلمة المرور', 'Confirm password')}</label><input id="np2" type="password" className="field" dir="ltr" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} required minLength={min} /></div>
+          <button className="btn-primary w-full" disabled={busy || pw.length < min || !pw2}>{tr('حفظ والدخول', 'Save and sign in')}</button>
+        </form>
       )}
     </AuthFrame>
   )

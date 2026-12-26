@@ -80,6 +80,6 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSFaceIDUsageDescription</key>
-	<string>يستخدم سمّها Face ID لفتح التطبيق وتأكيد المزايدات الكبيرة وحذف الحساب.</string>
+	<string>يستخدم سمّها Face ID لفتح التطبيق وتسجيل الدخول وتأكيد المزايدات الكبيرة وحذف الحساب.</string>
 </dict>
 </plist>

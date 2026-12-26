@@ -15,7 +15,7 @@ import type { Role } from './lib/types'
 import { canAny } from './lib/permissions'
 import { OwnerDirectory } from './components/OwnerCell'
 import type { Permission } from './lib/permissions'
-import { Login, Signup, StaffLogin } from './pages/Auth'
+import { ForgotPassword, Login, Signup, StaffLogin } from './pages/Auth'
 import { ChatWidget } from './components/ChatWidget'
 import { STAFF_LOGIN_PATH } from './lib/config'
 
@@ -76,7 +76,7 @@ const TITLES: [RegExp, string, string][] = [
   [/^\/$/, '', ''], [/^\/auctions$/, 'المزادات', 'Auctions'], [/^\/names/, 'سجل الأسماء', 'Name registry'], [/^\/events/, 'المواعيد والمهرجانات', 'Events'],
   [/^\/verify/, 'التحقق من شهادة أو وثيقة', 'Verify a certificate or document'], [/^\/faq/, 'الأسئلة الشائعة', 'FAQ'], [/^\/terms/, 'الشروط والأحكام', 'Terms'],
   [/^\/privacy/, 'سياسة الخصوصية', 'Privacy'], [/^\/refund/, 'سياسة الاسترداد', 'Refunds'], [/^\/contact\/track/, 'متابعة طلب', 'Track a request'],
-  [/^\/contact/, 'تواصل معنا', 'Contact'], [/^\/about/, 'عن المنصة', 'About'], [/^\/invest/, 'استثمار الاسم', 'Name investment'], [/^\/services/, 'الخدمات الإلكترونية', 'E-services'], [/^\/market/, 'سوق الأسماء', 'Name market'], [/^\/login/, 'تسجيل الدخول', 'Sign in'], [/^\/signup/, 'إنشاء حساب', 'Sign up'],
+  [/^\/contact/, 'تواصل معنا', 'Contact'], [/^\/about/, 'عن المنصة', 'About'], [/^\/invest/, 'استثمار الاسم', 'Name investment'], [/^\/services/, 'الخدمات الإلكترونية', 'E-services'], [/^\/market/, 'سوق الأسماء', 'Name market'], [/^\/login/, 'تسجيل الدخول', 'Sign in'], [/^\/forgot-password/, 'استعادة كلمة المرور', 'Reset password'], [/^\/signup/, 'إنشاء حساب', 'Sign up'],
   [/^\/dashboard/, 'لوحة التحكم', 'Dashboard'], [/^\/admin/, 'لجنة الاعتماد', 'Committee'], [/^\/ico-staff/, 'بوابة الموظفين', 'Staff'],
 ]
 function RouteTitle() {
@@ -209,6 +209,7 @@ function AppRoutes() {
             <Route path="market" element={<Market />} />
             <Route path="services" element={IS_NATIVE ? <NativeServices /> : <PublicServices />} />
             <Route path="login" element={<Login />} />
+            <Route path="forgot-password" element={<ForgotPassword />} />
             <Route path="signup" element={<Signup />} />
           </Route>
           <Route path="dashboard" element={<Guard roles={['owner']}><Shell nav={OWNER_NAV} title={tr('لوحة التحكم', 'Dashboard')} /></Guard>}>

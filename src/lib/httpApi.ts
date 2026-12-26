@@ -185,6 +185,13 @@ export const httpApi: SammhaApi = {
     return r.user
   },
   resendOtp: (challenge) => post('/api/auth/otp/resend', { challenge }),
+  forgotPassword: (login) => post<OtpChallenge>('/api/auth/password/forgot', { login }),
+  async resetPassword(challenge, code, password) {
+    const r = await post<AuthResult>('/api/auth/password/reset', { challenge, code, password })
+    saveSession(r)
+    resetHub()
+    return r.user
+  },
   // other devices are signed out; this one gets a fresh session
   changePassword: async (cur, next) => { saveSession(await post<AuthResult>('/api/auth/password', { current: cur, next })); resetHub() },
   async signOut() {
@@ -192,6 +199,21 @@ export const httpApi: SammhaApi = {
     saveSession(null)
     resetHub()
     if (s) await fetch(`${BASE}/api/auth/signout`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.token}` }, body: JSON.stringify({ refreshToken: s.refreshToken }) }).catch(() => {})
+  },
+  async signOutKeeping(keep) {
+    const s = session
+    const kept = s ? await keep(s.refreshToken).catch(() => false) : false
+    saveSession(null)
+    resetHub()
+    if (s && !kept) await fetch(`${BASE}/api/auth/signout`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.token}` }, body: JSON.stringify({ refreshToken: s.refreshToken }) }).catch(() => {})
+  },
+  async resumeSession(token) {
+    const res = await fetch(`${BASE}/api/auth/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ refreshToken: token }) })
+    if (!res.ok) throw new ApiError('انتهت صلاحية الدخول بـ Face ID، سجّل الدخول بكلمة المرور')
+    const r = await res.json() as AuthResult
+    saveSession(r)
+    resetHub()
+    return r.user
   },
   async deleteMyAccount() {
     await post('/api/auth/delete-account')

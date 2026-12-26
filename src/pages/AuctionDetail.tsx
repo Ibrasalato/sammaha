@@ -6,7 +6,7 @@ import { Skeleton } from '../components/Skeleton'
 import { PriceChart } from '../components/PriceChart'
 import { CountdownBoxes } from '../components/AuctionCard'
 import { PayModal } from '../components/PayModal'
-import { RULES, TYPE_CLS, TYPE_HINT, TYPE_LABEL } from '../lib/config'
+import { RULES, TYPE_HINT, TYPE_LABEL } from '../lib/config'
 import { phaseOf } from '../lib/demoApi'
 import { cur, date, dateTimeRef, humanLeft, num, sar, time } from '../lib/format'
 import { api, useApp, useLoad, useNow } from '../lib/store'
@@ -17,13 +17,15 @@ import { Icon } from '../components/dash'
 import { Sheet } from '../components/AppChrome'
 import { FollowBell } from '../components/Follow'
 import { BIG_BID, haptic, lockEnabled, maybeAskReview, verifyOwner } from '../lib/device'
-import { Avatar } from '../components/Avatar'
 
 /** in the app the long sections fold away; on the website they are plain sections */
 function Fold({ title, open, children }: { title: string; open?: boolean; children: React.ReactNode }) {
   return IS_NATIVE ? <details className="app-fold" open={open}><summary>{title}</summary>{children}</details> : <>{children}</>
 }
 import { userTzLabel } from '../lib/region'
+
+/** «دقيقة / دقيقتين / 3 دقائق / 15 دقيقة» */
+const mins = (n: number) => n === 1 ? 'دقيقة' : n === 2 ? 'دقيقتين' : n <= 10 ? `${num(n)} دقائق` : `${num(n)} دقيقة`
 
 function Heart({ on }: { on: boolean }) {
   return (
@@ -59,6 +61,27 @@ export default function AuctionDetail() {
     lastPrice.current = a.currentPrice
   }, [a?.currentPrice]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // the moment someone outbids me while I watch: a warning buzz and the bid sheet ready at the next amount
+  const wasLeading = useRef<boolean | null>(null)
+  const [outbidSheet, setOutbidSheet] = useState(false)
+  // the moment a bid lands in the app: a sheet that says you lead now (closes by itself in the last minutes)
+  const [won, setWon] = useState<number | null>(null)
+  const [autoOpen, setAutoOpen] = useState(false)
+  useEffect(() => {
+    if (won === null || !a || Date.parse(a.endsAt) - Date.now() > RULES.extendMinutes * 60_000 * 3) return
+    const t = setTimeout(() => setWon(null), 2200)
+    return () => clearTimeout(t)
+  }, [won]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!a || !user) return
+    const lead = !!a.isLeader
+    if (IS_NATIVE && wasLeading.current === true && !lead && !a.paused && phaseOf(a) === 'live') {
+      void haptic('warning')
+      setOutbidSheet(true)
+      setAsk(a.currentPrice + a.minIncrement)
+    }
+    wasLeading.current = lead
+  }, [a?.isLeader, a?.currentPrice]) // eslint-disable-line react-hooks/exhaustive-deps
   if (loading && !data) return <AuctionSkeleton />
   if (error || !a) return <div className="mx-auto max-w-3xl px-4 py-10"><ErrorBox text={error || tr('المزاد غير موجود', 'Auction not found')} /></div>
 
@@ -84,7 +107,7 @@ export default function AuctionDetail() {
     // a jump of more than double the current price asks once more
     if (!IS_NATIVE && value > a!.currentPrice * 2 && value - a!.currentPrice > 500 && confirm !== value) { setConfirm(value); return }
     const r = await run(api.placeBid(a!.id, value), () => tr(`تمت مزايدتك بمبلغ ${sar(value)}`, `Your bid of ${sar(value)} was placed`))
-    if (r) { setData(r); setAmount(''); void haptic('success'); void maybeAskReview() }
+    if (r) { setData(r); setAmount(''); void haptic('success'); if (IS_NATIVE && r.auction.isLeader) setWon(value); else void maybeAskReview() }
   }
   // in the app every bid is confirmed once in a sheet, so a stray tap never places one
   const tryBid = (v: number) => { if (IS_NATIVE) setAsk(v); else void bid(v) }
@@ -110,60 +133,70 @@ export default function AuctionDetail() {
     return date(iso)
   }
   const crown = <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z" /></svg>
+  const left = Date.parse(phase === 'scheduled' ? a.startsAt : a.endsAt) - now
+  const outbidNow = !!user && !!myLast && !leading && phase === 'live'
+  const iconBtn = 'grid h-11 w-11 place-items-center rounded-[14px] bg-paper/10 text-paper'
   const nativeTop = IS_NATIVE && (
-    <div className="space-y-2.5 px-3.5 pt-1">
-      <section className="app-card !p-3">
-        <div className="flex items-start justify-between">
-          <span className={`pill ${TYPE_CLS[a.type].pill} !px-3 !text-[13.5px]`}>{TYPE_LABEL[a.type]}</span>
-          <span className="flex items-center gap-1.5">
+    <div className="space-y-3 px-3.5 pt-1">
+      <section className="relative overflow-hidden rounded-[26px] bg-pine-deep px-4 pb-5 pt-3 text-center text-paper">
+        <span aria-hidden className="app-hero-art" />
+        <div className="relative flex items-center justify-between">
+          {endsSoon ? <span className="app-pulse inline-flex items-center gap-1.5 rounded-full bg-[#C2362B] px-3 py-1 text-[12.5px] font-extrabold text-white">{tr('آخر دقائق', 'Final minutes')}</span> : <span className="inline-flex items-center gap-1.5 rounded-full bg-paper/10 px-3 py-1 text-[12px] font-bold">
+            {phase === 'live' && <span className="h-[7px] w-[7px] rounded-full bg-[#4ADE80]" />}
+            {phase === 'live' ? tr('مباشر', 'Live') : phase === 'scheduled' ? tr('قادم', 'Upcoming') : phase === 'paused' ? tr('متوقف مؤقتًا', 'Paused') : tr('انتهى', 'Ended')} · {TYPE_LABEL[a.type]}{a.number ? <span className="num"> · {a.number}</span> : null}
+          </span>}
+          <span className="flex items-center gap-2">
             <FollowBell a={a} myBid={myLast?.amount} size="lg" />
-            {user && <button onClick={watch} disabled={busy} aria-pressed={!!mine?.watching} aria-label={tr('احفظ في المتابعة', 'Save')} className="grid h-11 w-11 place-items-center rounded-xl border border-line text-muted"><svg viewBox="0 0 24 24" className="h-5 w-5" fill={mine?.watching ? '#B98A2E' : 'none'} stroke={mine?.watching ? '#B98A2E' : 'currentColor'} strokeWidth="1.9" strokeLinejoin="round"><path d="M6 3h12v18l-6-4-6 4z" /></svg></button>}
+            {user && <button onClick={watch} disabled={busy} aria-pressed={!!mine?.watching} aria-label={tr('احفظ في المتابعة', 'Save')} className={iconBtn}><svg viewBox="0 0 24 24" className="h-5 w-5" fill={mine?.watching ? '#DDB965' : 'none'} stroke={mine?.watching ? '#DDB965' : 'currentColor'} strokeWidth="1.9" strokeLinejoin="round"><path d="M6 3h12v18l-6-4-6 4z" /></svg></button>}
           </span>
         </div>
-        <h1 className="-mt-1 text-center text-[32px] font-extrabold leading-tight">{a.name}</h1>
-        {a.number && <p className="num text-center text-[14px] text-muted">{tr('مزاد رقم', 'Auction')} #{a.number}</p>}
-        {leading && phase !== 'ended' && <p className="mt-2 flex justify-center"><span className="inline-flex items-center gap-1.5 rounded-full border border-ok/40 bg-[#E2F0E8] px-4 py-1 text-[14px] font-extrabold text-ok">{tr('أنت المتصدر حاليًا', 'You are leading')}{crown}</span></p>}
-        {a.isWinner && phase === 'ended' && <p className="mt-2 flex justify-center"><span className="inline-flex items-center gap-1.5 rounded-full border border-gold/50 bg-gold-soft px-4 py-1 text-[14px] font-extrabold text-gold-deep">{tr('فزت بالمزاد', 'You won')}{crown}</span></p>}
-        <div className="mt-3 grid grid-cols-2 border-t border-line/80 pt-3">
-          <div className="flex items-center justify-center gap-2 border-e border-line/80">
-            <Icon name="coins" className="h-7 w-7 text-gold-deep" />
-            <span className="text-center"><b key={flash} className={`num block text-[22px] font-extrabold leading-tight ${flash ? 'bid-flash' : ''}`}>{sar(a.finalPrice ?? a.currentPrice)}</b><span className="text-[12.5px] text-muted">{priceLabel}</span></span>
+        <h1 className="relative mt-2 !text-[46px] font-extrabold !leading-tight !text-paper">{a.name}</h1>
+        {(phase === 'live' || phase === 'scheduled') ? (
+          <div className="relative">
+            <span className="block text-[13px] text-paper/70">{phase === 'live' ? tr('ينتهي خلال', 'Ends in') : tr('يبدأ بعد', 'Starts in')}</span>
+            <b className={`num block text-[34px] font-extrabold leading-tight ${endsSoon ? 'app-pulse text-[#FF9A8F]' : phase === 'live' && left < 3600_000 ? 'text-[#FF9A8F]' : 'text-gold-light'}`}>{left < 86_400_000 ? <Countdown to={phase === 'live' ? a.endsAt : a.startsAt} /> : humanLeft(left)}</b>
           </div>
-          <div className="text-center"><b className="num block text-[22px] font-extrabold leading-tight">{num(a.bidCount)}</b><span className="text-[12.5px] text-muted">{tr('مزايدات', 'bids')}</span></div>
-        </div>
+        ) : <p className="relative text-[14px] text-paper/75">{phase === 'paused' ? (a.pauseReason || tr('المزايدة متوقفة مؤقتًا، ويُضاف وقت التوقف عند الاستئناف', 'Bidding is paused; the paused time is added back')) : a.cancelled ? tr('أُلغي المزاد', 'This auction was cancelled') : tr('انتهى المزاد', 'The auction has ended')}</p>}
+        {endsSoon && <span aria-hidden className="absolute inset-x-0 bottom-0 h-1.5 bg-paper/10"><span className="block h-full bg-[#FF6B5E] transition-[width] duration-1000 ease-linear" style={{ width: `${Math.max(0, Math.min(100, (left / (RULES.extendMinutes * 60_000 * 3)) * 100))}%` }} /></span>}
       </section>
-      {phase === 'live' && (
-        <div className="flex items-center gap-2 rounded-2xl bg-[#E9F4EE] px-4 py-3">
-          <svg viewBox="0 0 24 24" className="h-5 w-5 text-pine" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 17l6-6 4 4 8-8M14 7h7v7" /></svg>
-          <span className="flex-1 text-[14px] font-bold">{tr('قيمة المزايدة التالية', 'Next bid')}</span>
-          <b className="num text-[22px] font-extrabold text-pine">{sar(min)}</b>
+
+      {endsSoon && (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-gold/40 bg-gold-soft px-4 py-3 text-[13.5px] leading-6" role="status">
+          <Icon name="clock" className="mt-0.5 h-5 w-5 shrink-0 text-gold-deep" />
+          <span><b>{tr(`أي مزايدة في آخر ${mins(RULES.extendMinutes)} تمدّد المزاد ${mins(RULES.extendMinutes)}.`, `A bid in the last ${RULES.extendMinutes} minutes adds ${RULES.extendMinutes} minutes.`)}</b> {tr('عشان ما حدش يكسب بمزايدة في آخر ثانية.', 'So nobody wins with a last-second bid.')}</span>
         </div>
       )}
-      {(phase === 'live' || phase === 'scheduled') && (
-        <div className="flex items-center gap-2 rounded-2xl bg-[#FDECEE] px-4 py-3">
-          <Icon name="clock" className="h-5 w-5 text-bad" />
-          <span className="flex-1 text-[14px] font-bold">{phase === 'live' ? tr('الوقت المتبقي', 'Time left') : tr('يبدأ بعد', 'Starts in')}</span>
-          <b className="num text-[24px] font-extrabold text-bad">{Date.parse(phase === 'live' ? a.endsAt : a.startsAt) - now < 86_400_000 ? <Countdown to={phase === 'live' ? a.endsAt : a.startsAt} /> : humanLeft(Date.parse(phase === 'live' ? a.endsAt : a.startsAt) - now)}</b>
+      {phase !== 'ended' && ownInvest && <p className="app-card !p-3 text-[13.5px] leading-6 text-muted">{resale ? tr('هذا اسمك المعروض للبيع، ولا يمكنك المزايدة عليه.', 'This is your name on sale, so you cannot bid on it.') : tr('هذا اسمك المقدّم في «استثمار الاسم»، ولا يمكنك المزايدة عليه.', 'This is your «Name investment» name, so you cannot bid on it.')}</p>}
+
+      {leading && phase !== 'ended' && (
+        <div className="flex items-center gap-2.5 rounded-2xl bg-pine-soft px-4 py-3 text-pine"><Icon name="check" className="h-5 w-5" /><b className="text-[15px]">{tr('أنت المتصدر حاليًا', 'You are leading')}</b>{mine?.autoMax ? <span className="ms-auto text-[12.5px] font-bold">{tr(`تلقائية حتى ${sar(mine.autoMax)}`, `Auto up to ${sar(mine.autoMax)}`)}</span> : null}</div>
+      )}
+      {outbidNow && (
+        <div className="flex items-center gap-2.5 rounded-2xl border border-bad/30 bg-[#FBEAE8] px-4 py-2.5 text-bad">
+          <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M7 17L17 7M9 7h8v8" /></svg>
+          <span className="min-w-0 flex-1"><b className="block text-[15px]">{tr('تم تجاوزك', 'You were outbid')}</b><span className="num block text-[12.5px] text-ink/70">{tr(`مزايدتك الأخيرة ${sar(myLast!.amount)} · ${ago(myLast!.createdAt)}`, `Your last bid ${sar(myLast!.amount)} · ${ago(myLast!.createdAt)}`)}</span></span>
+          {!needDeposit && <button className="rounded-xl bg-pine px-4 py-2 text-[14px] font-extrabold text-paper" onClick={() => tryBid(min)}>{tr('زايد', 'Bid')}</button>}
         </div>
       )}
-      {myLast && (
-        <div className="flex items-center gap-3 rounded-2xl border border-ok/25 bg-[#F1F8F4] px-4 py-2.5">
-          {user && <Avatar name={user.fullName} src={user.avatarUrl} size={44} />}
-          <span className="min-w-0 flex-1 text-center"><b className="block text-[15px]">{tr('مزايدتك الأخيرة:', 'Your last bid:')} <span className="num">{sar(myLast.amount)}</span></b><span className="text-[12.5px] text-muted">{ago(myLast.createdAt)}</span></span>
-        </div>
-      )}
+      {a.isWinner && phase === 'ended' && <div className="flex items-center gap-2.5 rounded-2xl border border-gold/50 bg-gold-soft px-4 py-3 text-gold-deep">{crown}<b className="text-[15px]">{tr('فزت بالمزاد', 'You won')}</b></div>}
+
+      <div className="grid grid-cols-3 gap-2">
+        <div className="app-card !p-2.5"><span className="block text-[12px] text-muted">{priceLabel}</span><b key={flash} className={`num block text-[18px] font-extrabold leading-tight ${flash ? 'bid-flash' : ''}`}>{sar(a.finalPrice ?? a.currentPrice)}</b></div>
+        <div className="app-card !p-2.5"><span className="block text-[12px] text-muted">{tr('المزايدات', 'Bids')}</span><b className="num block text-[18px] font-extrabold leading-tight">{num(a.bidCount)}</b></div>
+        <div className="app-card !p-2.5"><span className="block text-[12px] text-muted">{tr('أقل زيادة', 'Min. raise')}</span><b className="num block text-[18px] font-extrabold leading-tight">{sar(a.minIncrement)}</b></div>
+      </div>
+
       <section className="app-card !p-0 overflow-hidden">
         <div className="grid grid-cols-2 border-b border-line text-[15px] font-extrabold" role="tablist">
-          <button role="tab" aria-selected={dtab === 'info'} onClick={() => setDtab('info')} className={`py-3 ${dtab === 'info' ? 'border-b-[3px] border-pine text-pine' : 'text-muted'}`}>{tr('تفاصيل المزاد', 'Details')}</button>
           <button role="tab" aria-selected={dtab === 'bids'} onClick={() => setDtab('bids')} className={`py-3 ${dtab === 'bids' ? 'border-b-[3px] border-pine text-pine' : 'text-muted'}`}>{tr('سجل المزايدات', 'Bid history')} ({num(data.bids.length)})</button>
+          <button role="tab" aria-selected={dtab === 'info'} onClick={() => setDtab('info')} className={`py-3 ${dtab === 'info' ? 'border-b-[3px] border-pine text-pine' : 'text-muted'}`}>{tr('التفاصيل والشروط', 'Details & terms')}</button>
         </div>
         {dtab === 'bids' ? (
           data.bids.length ? <ul className="divide-y divide-line/70">{data.bids.slice(0, 20).map((b, i) => (
-            <li key={b.id} className={`flex items-center gap-2 px-4 py-2.5 text-[14px] ${i === 0 ? 'bg-[#E9F4EE]' : ''}`}>
-              <Icon name="users" className="h-[18px] w-[18px] text-muted" />
-              <span className="min-w-0 flex-1 truncate font-bold">{user && b.mine ? tr('أنت', 'You') : b.bidderLabel}{b.auto && <span className="ms-1 text-[11.5px] font-normal text-muted">({tr('تلقائية', 'auto')})</span>}</span>
-              <span className="text-[12.5px] text-muted">{ago(b.createdAt)}</span>
-              <b className="num w-24 text-end">{sar(b.amount)}</b>
+            <li key={b.id} className="flex items-center gap-2.5 px-4 py-2.5 text-[14px]">
+              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${i === 0 ? 'bg-pine' : 'bg-line'}`} aria-hidden />
+              <span className="min-w-0 flex-1 truncate"><b>{user && b.mine ? tr('أنت', 'You') : b.bidderLabel}</b>{b.auto && <span className="ms-1 text-[11.5px] text-muted">({tr('تلقائية', 'auto')})</span>} <span className="text-[12.5px] text-muted">· {ago(b.createdAt)}</span></span>
+              <b className="num text-end">{sar(b.amount)}</b>
             </li>
           ))}</ul> : <p className="px-4 py-4 text-[14px] text-muted">{tr(`لا توجد مزايدات بعد. أول مزايدة تبدأ من ${sar(min)}.`, `No bids yet. The first bid starts at ${sar(min)}.`)}</p>
         ) : (
@@ -380,7 +413,7 @@ export default function AuctionDetail() {
       </div>
 
       {/* mobile: price and bid button always in reach */}
-      <Sheet open={ask !== null} onClose={() => setAsk(null)} title={tr('تأكيد المزايدة', 'Confirm your bid')}>
+      <Sheet open={ask !== null} onClose={() => { setAsk(null); setOutbidSheet(false); setAutoOpen(false) }} title={outbidSheet ? tr(`تم تجاوزك على «${a.name}»`, `You were outbid on “${a.name}”`) : tr('تأكيد المزايدة', 'Confirm your bid')}>
         {ask !== null && (
           <div className="space-y-3 pb-2">
             <dl className="divide-y divide-line/70 rounded-xl border border-line">
@@ -401,9 +434,9 @@ export default function AuctionDetail() {
             <button className="btn-primary w-full" disabled={busy || ask < min} onClick={async () => {
               const v = ask
               if (v >= BIG_BID && lockEnabled() && !(await verifyOwner(tr(`تأكيد مزايدة بمبلغ ${sar(v)}`, `Confirm a bid of ${sar(v)}`)))) return
-              setAsk(null); void bid(v)
+              setAsk(null); setOutbidSheet(false); setAutoOpen(false); void bid(v)
             }}>{tr('تأكيد المزايدة', 'Confirm bid')}</button>
-            <details className="rounded-xl border border-line px-3 py-2">
+            <details className="rounded-xl border border-line px-3 py-2" open={autoOpen}>
               <summary className="cursor-pointer text-[14px] font-bold text-pine">{mine?.autoMax ? tr(`المزايدة التلقائية مفعّلة حتى ${sar(mine.autoMax)}`, `Auto-bid on up to ${sar(mine.autoMax)}`) : tr('مزايدة تلقائية', 'Auto-bid')}</summary>
               <p className="mt-1 text-[12.5px] leading-6 text-muted">{tr('حدد أقصى مبلغ، ونزايد عنك بأقل زيادة كلما تجاوزك أحد حتى هذا الحد.', 'Set a ceiling; we bid the minimum raise for you whenever you are outbid, up to it.')}</p>
               <div className="mt-2 flex gap-2">
@@ -416,6 +449,25 @@ export default function AuctionDetail() {
           </div>
         )}
       </Sheet>
+      {won !== null && (
+        <div className="fixed inset-0 z-[60] flex items-end bg-ink/45" onClick={() => setWon(null)} role="dialog" aria-modal aria-label={tr('أنت المتصدر الآن', 'You lead now')}>
+          <div className="app-sheet w-full rounded-t-[26px] bg-paper px-5 pb-[calc(env(safe-area-inset-bottom)+18px)] pt-3 text-center" onClick={(e) => e.stopPropagation()}>
+            <span className="mx-auto mb-4 block h-1.5 w-10 rounded-full bg-line" aria-hidden />
+            <span className="app-win-badge mx-auto grid h-[92px] w-[92px] place-items-center rounded-full bg-pine text-paper ring-[10px] ring-pine-soft" aria-hidden>
+              <svg viewBox="0 0 24 24" className="h-11 w-11" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path className="app-win-tick" d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+            </span>
+            <h2 className="mt-4 text-[24px] font-extrabold">{tr('أنت المتصدر الآن', 'You lead now')}</h2>
+            <p className="mt-1 text-[14px] text-muted">{tr(`تمت مزايدتك على «${a.name}»`, `Your bid on “${a.name}” is in`)}</p>
+            <b className="num mt-1 block text-[32px] font-extrabold text-pine">{sar(won)}</b>
+            <div className="mt-4 divide-y divide-line rounded-2xl border border-line text-start text-[14px]">
+              <div className="flex items-center gap-2 px-4 py-3"><Icon name="clock" className="h-5 w-5 text-muted" /><span className="flex-1">{tr('ينتهي المزاد خلال', 'Auction ends in')}</span><b className="num"><Countdown to={a.endsAt} /></b></div>
+              <div className="flex items-center gap-2 px-4 py-3"><Icon name="bell" className="h-5 w-5 text-muted" /><span className="flex-1">{tr('ننبهك فورًا لو زايد أحد عليك', 'We alert you the moment someone outbids you')}</span></div>
+            </div>
+            <button className="btn-primary mt-4 w-full !min-h-[52px]" onClick={() => { setWon(null); void maybeAskReview() }}>{tr('تمام', 'Done')}</button>
+            {!mine?.autoMax && <button className="btn-ghost mt-2 w-full" onClick={() => { setWon(null); setAutoOpen(true); setAsk(a.currentPrice + a.minIncrement) }}>{tr('احمِ تصدّرك بالمزايدة التلقائية', 'Protect your lead with auto-bid')}</button>}
+          </div>
+        </div>
+      )}
       {payingDeposit && (
         <PayModal open title={tr(`ضمان دخول مزاد «${a.name}»`, `Guarantee for “${a.name}”`)} amount={a.bidDeposit ?? RULES.resaleBidDeposit} onClose={() => setPayingDeposit(false)}
           onPay={async (m) => { try { setData(await api.payBidDeposit(a.id, m)); toast(tr('تم دفع الضمان، تقدر تزايد الآن', 'Guarantee paid, you can bid now')) } catch (e) { toast((e as Error).message, 'bad'); throw e } }} />
@@ -427,7 +479,10 @@ export default function AuctionDetail() {
               user && needDeposit
                 ? <button className="btn-gold w-full" onClick={() => setPayingDeposit(true)}>{tr('ادفع الضمان للمشاركة', 'Pay the guarantee to take part')}</button>
                 : user
-                ? <button className="btn-primary w-full" disabled={busy || leading} onClick={() => tryBid(min)}><Icon name="gavel" className="h-5 w-5" />{leading ? tr('أنت المتصدر', 'You are leading') : tr('زايد الآن', 'Bid now')}</button>
+                ? <div className="w-full space-y-2">
+                    {!leading && <div className="grid grid-cols-3 gap-2">{[1, 2, 5].map((k) => <button key={k} type="button" className={`num min-h-[44px] rounded-xl border text-[15px] font-extrabold ${k === 1 ? 'border-2 border-pine bg-pine-soft text-pine' : 'border-line bg-paper'}`} onClick={() => { void haptic('tap'); tryBid(a.currentPrice + a.minIncrement * k) }}>+{num(a.minIncrement * k)}</button>)}</div>}
+                    <button className="btn-primary w-full !min-h-[54px] !text-[17px]" disabled={busy || leading} onClick={() => tryBid(min)}><Icon name="gavel" className="h-5 w-5" />{leading ? tr('أنت المتصدر', 'You are leading') : tr(`زايد بـ ${sar(min)}`, `Bid ${sar(min)}`)}</button>
+                  </div>
                 : <Link to="/login" state={{ from: loc.pathname }} className="btn-primary w-full">{tr('سجّل للمزايدة', 'Sign in to bid')}</Link>
             ) : <>
             <div className="min-w-0 flex-1">

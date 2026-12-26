@@ -51,3 +51,48 @@ export async function maybeAskReview() {
     setTimeout(() => { void InAppReview.requestReview().catch(() => {}) }, 2500)
   } catch { /* not available */ }
 }
+
+/* ───────── «الدخول بـ Face ID»: on sign-out the session is kept in the Keychain behind Face ID instead of being ended ───────── */
+const FACE_KEY = 'sammha.facelogin.v1'
+const FACE_SERVER = 'sa.org.ico.sammha.session'
+export function faceLoginEnabled() { try { return localStorage.getItem(FACE_KEY) === '1' } catch { return false } }
+export async function setFaceLoginEnabled(on: boolean) {
+  try { localStorage.setItem(FACE_KEY, on ? '1' : '0') } catch { /* private mode */ }
+  if (!on) await clearFaceToken()
+}
+/** the first name shown on the sign-in button («متابعة كسعد») */
+export function faceLoginName() { try { return localStorage.getItem(`${FACE_KEY}.name`) ?? '' } catch { return '' } }
+
+/** stores the session behind Face ID (a new Face ID enrolment wipes it) */
+export async function keepFaceToken(token: string, name: string) {
+  if (!native()) return false
+  try {
+    const { NativeBiometric, AccessControl } = await import('@capgo/capacitor-native-biometric')
+    await NativeBiometric.setCredentials({ server: FACE_SERVER, username: name || 'sammha', password: token, accessControl: AccessControl.BIOMETRY_CURRENT_SET })
+    try { localStorage.setItem(`${FACE_KEY}.name`, name) } catch { /* ignore */ }
+    return true
+  } catch { return false }
+}
+export async function hasFaceToken() {
+  if (!native() || !faceLoginEnabled()) return false
+  try {
+    const { NativeBiometric } = await import('@capgo/capacitor-native-biometric')
+    return (await NativeBiometric.isCredentialsSaved({ server: FACE_SERVER })).isSaved
+  } catch { return false }
+}
+/** shows Face ID and returns the kept session, or null if the owner cancelled or the entry is gone */
+export async function readFaceToken(): Promise<string | null> {
+  try {
+    const { NativeBiometric } = await import('@capgo/capacitor-native-biometric')
+    const c = await NativeBiometric.getSecureCredentials({ server: FACE_SERVER, reason: tr('الدخول إلى سمّها', 'Sign in to Sammha'), title: tr('الدخول بـ Face ID', 'Sign in with Face ID') })
+    return c.password || null
+  } catch { return null }
+}
+export async function clearFaceToken() {
+  if (!native()) return
+  try {
+    const { NativeBiometric } = await import('@capgo/capacitor-native-biometric')
+    await NativeBiometric.deleteCredentials({ server: FACE_SERVER })
+  } catch { /* nothing kept */ }
+  try { localStorage.removeItem(`${FACE_KEY}.name`) } catch { /* ignore */ }
+}

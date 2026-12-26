@@ -53,8 +53,17 @@ export interface SammhaApi {
   startSignIn(login: string, password: string, portal: 'owner' | 'staff'): Promise<OtpChallenge>
   completeSignIn(challenge: string, code: string): Promise<User>
   resendOtp(challenge: string): Promise<OtpChallenge>
+  /** forgot password: a code to the account's mobile (an unknown login gets a look-alike answer that never completes) */
+  forgotPassword(login: string): Promise<OtpChallenge>
+  /** the code and a new password → other devices are signed out and this one signs in */
+  resetPassword(challenge: string, code: string, password: string): Promise<User>
   changePassword(current: string, next: string): Promise<void>
   signOut(): Promise<void>
+  /** signs this device out but hands the session's refresh token to `keep` (the Face ID keychain) instead of revoking it;
+   *  if `keep` fails the session is revoked as usual */
+  signOutKeeping(keep: (token: string) => Promise<boolean>): Promise<void>
+  /** signs in again from a token kept by signOutKeeping (Face ID sign-in) */
+  resumeSession(token: string): Promise<User>
   /** ends this account's sessions on every device, this one included */
   signOutEverywhere(): Promise<void>
   /** the owner closes their account (App Store rule): blocked while money or names are pending */

@@ -486,6 +486,8 @@ export interface NameCheck {
 export interface Wallet {
   balance: number
   txs: WalletTx[]
+  /** guarantees held for live requests and auctions (not part of the balance) */
+  held?: number
 }
 
 export interface PublicStats {

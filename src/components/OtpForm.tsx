@@ -62,7 +62,7 @@ export function OtpForm({ c, onVerify, onResend, onBack, title }: {
             aria-label={tr(`الرقم ${i + 1}`, `Digit ${i + 1}`)} disabled={busy}
             onChange={(e) => put(i, e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Backspace' && !d && i > 0) boxes.current[i - 1]?.focus() }}
-            className="num h-14 w-12 rounded-lg sm:w-14 border-2 border-line bg-paper text-center text-[26px] font-extrabold outline-none focus:border-pine focus:ring-2 focus:ring-pine/10" />
+            className="app-otp num h-14 w-12 rounded-lg sm:w-14 border-2 border-line bg-paper text-center text-[26px] font-extrabold outline-none focus:border-pine focus:ring-2 focus:ring-pine/10" />
         ))}
       </div>
       {IS_DEMO && <p className="rounded-md bg-gold-soft px-3 py-2 text-center text-[13.5px] text-gold-deep">{tr(`نسخة تجريبية: الرمز الثابت ${OTP.fixedCode} لحين ربط مزود الرسائل`, `Demo: the fixed code is ${OTP.fixedCode} until SMS is connected`)}</p>}

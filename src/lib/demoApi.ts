@@ -340,7 +340,7 @@ function seedTickets(db: DB, t: number) {
 
 // ───────────────────────── one-time codes ─────────────────────────
 // Demo: the code is OTP.fixedCode until an SMS provider is connected.
-interface Challenge { userId: string; purpose: 'login' | 'phone' | 'email' | 'verify_email' | 'signup'; phone: string; expires: number; attempts: number }
+interface Challenge { userId: string; purpose: 'login' | 'phone' | 'email' | 'verify_email' | 'signup' | 'reset'; phone: string; expires: number; attempts: number }
 const challenges = new Map<string, Challenge>()
 function issueOtp(userId: string, purpose: Challenge['purpose'], phone: string, id = `otp${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`): OtpChallenge {
   const expires = now() + OTP.ttlMinutes * 60_000
@@ -1431,6 +1431,31 @@ const rawApi: SammhaApi = {
     return issueOtp(c.userId, c.purpose, c.phone, challenge)
   }),
 
+  forgotPassword: (login) => tx((db) => {
+    const l = login.trim().toLowerCase()
+    if (!l) throw new ApiError('أدخل رقم الهوية أو الجوال أو البريد الإلكتروني')
+    const asPhone = normalizeIntl('', l) ?? l
+    const u = db.users.find((x) => x.phone === asPhone || x.phone === l || x.email.toLowerCase() === l || (x.nationalId ?? '').toLowerCase() === l)
+    const shown = /^[0+]/.test(l) && !l.includes('@') ? maskPhone(asPhone) : '•••'
+    // the same answer for a login that has no owner account, so the form does not reveal who is registered
+    if (!u || u.role !== 'owner' || u.active === false) return { challenge: `otp${Math.random().toString(36).slice(2)}`, phoneMasked: shown, expiresAt: iso(now() + OTP.ttlMinutes * 60_000), length: OTP.length }
+    return { ...issueOtp(u.id, 'reset', u.phone), phoneMasked: shown }
+  }),
+
+  resetPassword: (challenge, code, password) => tx((db) => {
+    const min = readSettings().passwordMinLength
+    if (password.length < min) throw new ApiError(`كلمة المرور ${min} أحرف على الأقل`)
+    const c = consumeOtp(challenge, code, 'reset')
+    const u = db.users.find((x) => x.id === c.userId)
+    if (!u || u.active === false) throw new ApiError('تعذّر تغيير كلمة المرور')
+    u.password = password
+    u.failedLogins = 0; u.lockedUntil = undefined; u.lastLoginAt = iso(now())
+    u.stamp = (u.stamp ?? 0) + 1 // other devices are signed out
+    setSession(u.id)
+    try { sessionStorage.setItem('sammha-demo-signed-in', iso(now())); localStorage.setItem('sammha-demo-stamp', String(u.stamp)) } catch { /* ignore */ }
+    return publicUser(u)
+  }),
+
   updateMyAccount: ({ fullName, nationalId }) => tx((db) => {
     const u = me(db)
     const name = fullName.trim().replace(/\s+/g, ' ')
@@ -1498,6 +1523,20 @@ const rawApi: SammhaApi = {
   }),
 
   signOut: async () => { setSession(null) },
+  signOutKeeping: async (keep) => {
+    const id = getSession()
+    if (id) await keep(`demo:${id}:${localStorage.getItem('sammha-demo-stamp') ?? '0'}`).catch(() => false)
+    setSession(null)
+  },
+  resumeSession: (token) => tx((db) => {
+    const [, id, stamp] = token.split(':')
+    const u = db.users.find((x) => x.id === id)
+    if (!u || u.active === false || String(u.stamp ?? 0) !== stamp) throw new ApiError('انتهت صلاحية الدخول بـ Face ID، سجّل الدخول بكلمة المرور')
+    u.lastLoginAt = iso(now())
+    setSession(u.id)
+    try { sessionStorage.setItem('sammha-demo-signed-in', iso(now())); localStorage.setItem('sammha-demo-stamp', String(u.stamp ?? 0)) } catch { /* ignore */ }
+    return publicUser(u)
+  }),
   signOutEverywhere: () => tx((db) => { const u = me(db); u.stamp = (u.stamp ?? 0) + 1; setSession(null) }),
   deleteMyAccount: () => tx((db) => {
     const u = me(db)
@@ -1844,14 +1883,18 @@ const rawApi: SammhaApi = {
 
   myWallet: () => tx((db) => {
     const u = me(db)
-    return { balance: balanceOf(db, u.id), txs: db.txs.filter((t) => t.userId === u.id).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)) }
+    const held = (db.bidDeposits ?? []).filter((d) => d.userId === u.id && d.state === 'held').reduce((n, d) => n + d.amount, 0)
+      + db.requests.filter((r) => r.userId === u.id && r.depositState === 'held').reduce((n, r) => n + r.depositAmount, 0)
+    return { balance: balanceOf(db, u.id), held, txs: db.txs.filter((t) => t.userId === u.id).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)) }
   }),
 
   topUp: (amount) => tx((db) => {
     const u = writer(db)
     if (!(amount >= 10)) throw new ApiError('أقل مبلغ للشحن 10 ⃁')
     db.txs.push({ id: uid(db, 't'), userId: u.id, amount, kind: 'topup', note: 'شحن المحفظة بالبطاقة', createdAt: iso(now()) })
-    return { balance: balanceOf(db, u.id), txs: db.txs.filter((t) => t.userId === u.id).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)) }
+    const held = (db.bidDeposits ?? []).filter((d) => d.userId === u.id && d.state === 'held').reduce((n, d) => n + d.amount, 0)
+      + db.requests.filter((r) => r.userId === u.id && r.depositState === 'held').reduce((n, r) => n + r.depositAmount, 0)
+    return { balance: balanceOf(db, u.id), held, txs: db.txs.filter((t) => t.userId === u.id).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)) }
   }),
 
   myInvoices: () => tx((db) => {
@@ -3653,7 +3696,7 @@ const ACT_CATEGORIES: Record<string, string> = {
 /** each write and its label in the log (same labels as the API) */
 const ACT: Record<string, [string, string]> = {
   issueCertificate: ['إصدار شهادة', 'certificates'], revokeCertificate: ['إلغاء شهادة', 'certificates'], setLatinName: ['تعديل الكتابة اللاتينية لاسم', 'certificates'], auctionIcoName: ['طرح اسم للمنظمة في مزاد', 'auctions'],
-  startSignIn: ['محاولة دخول', 'auth'], completeSignIn: ['تسجيل دخول', 'auth'], signOut: ['تسجيل خروج', 'auth'], startSignUp: ['بدء إنشاء حساب', 'auth'], signUp: ['إنشاء حساب مالك', 'auth'],
+  startSignIn: ['محاولة دخول', 'auth'], forgotPassword: ['طلب استعادة كلمة المرور', 'auth'], resetPassword: ['استعادة كلمة المرور', 'auth'], completeSignIn: ['تسجيل دخول', 'auth'], signOut: ['تسجيل خروج', 'auth'], signOutKeeping: ['تسجيل خروج مع حفظ Face ID', 'auth'], resumeSession: ['دخول بـ Face ID', 'auth'], startSignUp: ['بدء إنشاء حساب', 'auth'], signUp: ['إنشاء حساب مالك', 'auth'],
   changePassword: ['تغيير كلمة المرور', 'account'], revokeMySession: ['إخراج جهاز', 'account'], signOutEverywhere: ['خروج من كل الأجهزة', 'account'], updateMyAccount: ['تعديل بيانات الحساب', 'account'],
   updateMyProfile: ['تعديل الصورة الشخصية', 'account'], updateMyPersonal: ['إكمال البيانات الشخصية', 'account'], updateMyAddress: ['تعديل العنوان', 'account'],
   confirmEmailChange: ['تغيير البريد', 'account'], confirmPhoneChange: ['تغيير الجوال', 'account'], confirmEmailVerification: ['توثيق البريد', 'account'], saveMyPreferences: ['تعديل الإشعارات', 'account'],

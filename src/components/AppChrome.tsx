@@ -54,7 +54,7 @@ function OfflineBar() {
   }, [])
   if (!off) return null
   return (
-    <div role="status" className="sticky top-[calc(env(safe-area-inset-top)+56px)] z-[29] mx-3 mt-2 flex items-center gap-2 rounded-2xl bg-ink px-4 py-2.5 text-[13.5px] font-bold text-paper shadow-lg">
+    <div role="status" className="sticky top-[calc(env(safe-area-inset-top)+56px)] z-[29] mx-3 mt-2 flex items-center gap-2 rounded-2xl bg-pine-deep px-4 py-2.5 text-[13.5px] font-bold text-paper shadow-lg">
       <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M2 8.8a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16.1a5 5 0 017 0M12 20h.01M3 3l18 18" /></svg>
       <span className="flex-1">{tr('لا يوجد اتصال بالإنترنت. سنحدّث البيانات عند عودة الاتصال.', 'No internet connection. Data refreshes when you are back online.')}</span>
     </div>
@@ -309,7 +309,7 @@ export function NativePublicLayout() {
   const deep = !DEPTH_ROOTS.has(pathname)
   const titles: [RegExp, string][] = [
     [/^\/auctions\/[^/]+/, tr('تفاصيل المزاد', 'Auction details')], [/^\/auctions/, tr('المزادات', 'Auctions')], [/^\/names/, tr('سجل الأسماء', 'Registry')], [/^\/services/, tr('الخدمات', 'Services')], [/^\/events/, tr('المواعيد', 'Calendar')],
-    [/^\/verify/, tr('التحقق من شهادة', 'Verify a certificate')], [/^\/login/, tr('تسجيل الدخول', 'Sign in')], [/^\/signup/, tr('حساب جديد', 'Create account')], [/^\/market/, tr('سوق الأسماء', 'Name market')],
+    [/^\/verify/, tr('التحقق من شهادة', 'Verify a certificate')], [/^\/login/, tr('تسجيل الدخول', 'Sign in')], [/^\/forgot-password/, tr('استعادة كلمة المرور', 'Reset password')], [/^\/signup/, tr('حساب جديد', 'Create account')], [/^\/market/, tr('سوق الأسماء', 'Name market')],
     [/^\/faq/, tr('الأسئلة الشائعة', 'FAQ')], [/^\/contact/, tr('تواصل معنا', 'Contact us')], [/^\/invest/, tr('استثمار الاسم', 'Name investment')], [/^\/about/, tr('عن سمّها', 'About Sammha')],
     [/^\/terms/, tr('الشروط والأحكام', 'Terms')], [/^\/privacy/, tr('سياسة الخصوصية', 'Privacy')], [/^\/refund/, tr('سياسة الاسترداد', 'Refunds')],
   ]

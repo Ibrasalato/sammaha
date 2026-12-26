@@ -1,3 +1,4 @@
+import { clearFaceToken } from '../lib/device'
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -136,6 +137,7 @@ function Devices() {
   }
   async function everywhere() {
     await api.signOutEverywhere()
+    await clearFaceToken()
     setUser(null)
     nav(user?.role === 'owner' ? '/login' : STAFF_LOGIN_PATH, { replace: true })
   }
