@@ -775,7 +775,9 @@ function view(db: DB, a: Auction): AuctionView {
   const staff = staffViewer(db)
   const bids = db.bids.filter((b) => b.auctionId === a.id).sort((x, y) => y.amount - x.amount || Date.parse(y.createdAt) - Date.parse(x.createdAt))
     .map(({ userId, ...b }) => ({ ...b, userId: staff ? userId : undefined, mine: (!!id && userId === id) || undefined }))
-  return { auction: pubAuction(db, a), bids, mine: mineFor(db, a.id) }
+  // demo: the real followers plus a steady few per auction, so the screen shows what a busy auction looks like
+  const watchers = (db.watches ?? []).filter((w) => w.auctionId === a.id).length + 3 + ([...a.id].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 7)
+  return { auction: pubAuction(db, a), bids, mine: mineFor(db, a.id), watchers }
 }
 
 /** Watchlist reminders: an hour before the start, and an hour before the end. */

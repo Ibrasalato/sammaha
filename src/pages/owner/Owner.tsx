@@ -623,22 +623,39 @@ export function MyNames() {
           </div>
 
           {/* the app: compact rows, the actions open in a sheet */}
-          {IS_NATIVE && (
-            <ul className="space-y-2.5">
-              {!tf.list.length && <li className="app-card py-6 text-center text-muted">{tr('لا توجد نتائج مطابقة.', 'No matching results.')}</li>}
-              {tf.list.map((n) => (
-                <li key={n.id}>
-                  <button type="button" className="app-row w-full text-start" onClick={() => setSheetFor(n)}>
-                    <Icon name="arrow" className="h-4 w-4 shrink-0 text-muted ltr:rotate-180" />
-                    <span className="min-w-0 flex-1">
-                      <b className="block truncate text-[20px] font-extrabold">{n.name}</b>
-                      <span className="mt-1 flex flex-wrap items-center gap-1.5"><span className={`spill ${TYPE_CLS[n.type].dot}`}>{TYPE_LABEL[n.type]}</span>{statePills(n)}<span className="inline-flex items-center gap-1 text-[12.5px] font-bold text-ok"><Icon name="check" className="h-3.5 w-3.5" />{tr('مملوكة', 'Owned')}</span></span>
-                    </span>
+          {IS_NATIVE && (() => {
+            const bare = tf.list.find((n) => !n.logo && n.logoStatus !== 'pending' && !unpaidFor(n.name))
+            return (
+              <>
+                {bare && !user?.acting && (
+                  <button type="button" onClick={() => setLogoFor(bare)} className="app-card app-warn mb-3 flex w-full items-center gap-3 !p-3 text-start text-[13.5px]">
+                    <Icon name="alert" className="h-5 w-5 shrink-0 text-bad" />
+                    <span className="flex-1">{tr(`«${bare.name}» بدون وسم. ارفعه عشان يظهر في شهادتها.`, `«${bare.name}» has no brand mark yet. Upload it to show on its certificate.`)}</span>
+                    <b className="text-bad">{tr('ارفع', 'Upload')}</b>
                   </button>
-                </li>
-              ))}
-            </ul>
-          )}
+                )}
+                {!tf.list.length && <p className="app-card py-6 text-center text-muted">{tr('لا توجد نتائج مطابقة.', 'No matching results.')}</p>}
+                <ul className="grid grid-cols-2 gap-2.5">
+                  {tf.list.map((n, i) => (
+                    <li key={n.id}>
+                      <button type="button" className="app-card flex w-full flex-col items-center gap-1.5 !p-3.5 text-center" onClick={() => setSheetFor(n)}>
+                        {n.logo
+                          ? <img src={api.logoSrc(n)} alt={tr(`وسم ${n.name}`, `${n.name} mark`)} className={`h-[72px] w-[72px] rounded-[20px] object-contain p-2 ${i % 2 ? 'bg-pine-soft' : 'bg-gold-soft'}`} />
+                          : <span className={`grid h-[72px] w-[72px] place-items-center rounded-[20px] border-2 border-dashed ${n.logoStatus === 'pending' ? 'border-gold/60 text-gold-deep' : 'border-line text-muted'}`} aria-hidden>{n.logoStatus === 'pending' ? <Icon name="clock" className="h-7 w-7" /> : <Icon name="plus" className="h-7 w-7" />}</span>}
+                        <b className="mt-1 block max-w-full truncate text-[21px] font-extrabold leading-tight">{n.name}</b>
+                        <span className="text-[12.5px] text-muted">{TYPE_LABEL[n.type]}{n.camelChip ? tr(' · مربوط بشريحة', ' · chip linked') : ''}</span>
+                        {unpaidFor(n.name) ? <span className="app-tag bad">{tr('فاتورة مستحقة', 'Invoice due')}</span>
+                          : n.listingId ? <span className="app-tag">{tr('معروض للبيع', 'On sale')}</span>
+                          : n.logo ? <span className="app-tag ok">{tr('الوسم معتمد', 'Mark approved')}</span>
+                          : n.logoStatus === 'pending' ? <span className="app-tag">{tr('الوسم قيد المراجعة', 'Mark in review')}</span>
+                          : <span className="app-tag bad">{tr('ارفع الوسم', 'Upload mark')}</span>}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )
+          })()}
           {IS_NATIVE && (
             <Sheet open={!!sheetFor} onClose={() => setSheetFor(null)} title={sheetFor?.name ?? ''}>
               {sheetFor && (

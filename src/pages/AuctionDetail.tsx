@@ -8,7 +8,7 @@ import { CountdownBoxes } from '../components/AuctionCard'
 import { PayModal } from '../components/PayModal'
 import { RULES, TYPE_HINT, TYPE_LABEL } from '../lib/config'
 import { phaseOf } from '../lib/demoApi'
-import { cur, date, dateTimeRef, humanLeft, num, sar, time } from '../lib/format'
+import { cur, date, dateTimeRef, num, sar, time } from '../lib/format'
 import { api, useApp, useLoad, useNow } from '../lib/store'
 import { usePageTitle } from '../lib/usePageTitle'
 import { Approx } from '../components/Region'
@@ -16,6 +16,7 @@ import { IS_NATIVE } from '../lib/native'
 import { Icon } from '../components/dash'
 import { Sheet } from '../components/AppChrome'
 import { FollowBell } from '../components/Follow'
+import { Ring } from '../components/Ring'
 import { BIG_BID, haptic, lockEnabled, maybeAskReview, verifyOwner } from '../lib/device'
 
 /** in the app the long sections fold away; on the website they are plain sections */
@@ -67,6 +68,8 @@ export default function AuctionDetail() {
   // the moment a bid lands in the app: a sheet that says you lead now (closes by itself in the last minutes)
   const [won, setWon] = useState<number | null>(null)
   const [autoOpen, setAutoOpen] = useState(false)
+  // the amount the slider bids: the minimum unless a +chip was chosen; resets when the price moves
+  const [pickRaw, setPick] = useState<number | null>(null)
   useEffect(() => {
     if (won === null || !a || Date.parse(a.endsAt) - Date.now() > RULES.extendMinutes * 60_000 * 3) return
     const t = setTimeout(() => setWon(null), 2200)
@@ -89,6 +92,7 @@ export default function AuctionDetail() {
   const phase = a.paused ? 'paused' as const : phaseOf(a, now)
   const mine = data.mine
   const min = a.currentPrice + a.minIncrement
+  const pick = pickRaw && pickRaw >= min ? pickRaw : min
   const isRequester = !!user && !!a.isRequester
   const resale = !!a.listingId
   const ownInvest = (!!a.investment || resale) && isRequester // the proposer or seller may not bid on the name
@@ -133,31 +137,37 @@ export default function AuctionDetail() {
     return date(iso)
   }
   const crown = <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z" /></svg>
-  const left = Date.parse(phase === 'scheduled' ? a.startsAt : a.endsAt) - now
   const outbidNow = !!user && !!myLast && !leading && phase === 'live'
   const iconBtn = 'grid h-11 w-11 place-items-center rounded-[14px] bg-paper/10 text-paper'
   const nativeTop = IS_NATIVE && (
     <div className="space-y-3 px-3.5 pt-1">
-      <section className="relative overflow-hidden rounded-[26px] bg-pine-deep px-4 pb-5 pt-3 text-center text-paper">
-        <span aria-hidden className="app-hero-art" />
-        <div className="relative flex items-center justify-between">
-          {endsSoon ? <span className="app-pulse inline-flex items-center gap-1.5 rounded-full bg-[#C2362B] px-3 py-1 text-[12.5px] font-extrabold text-white">{tr('آخر دقائق', 'Final minutes')}</span> : <span className="inline-flex items-center gap-1.5 rounded-full bg-paper/10 px-3 py-1 text-[12px] font-bold">
-            {phase === 'live' && <span className="h-[7px] w-[7px] rounded-full bg-[#4ADE80]" />}
-            {phase === 'live' ? tr('مباشر', 'Live') : phase === 'scheduled' ? tr('قادم', 'Upcoming') : phase === 'paused' ? tr('متوقف مؤقتًا', 'Paused') : tr('انتهى', 'Ended')} · {TYPE_LABEL[a.type]}{a.number ? <span className="num"> · {a.number}</span> : null}
-          </span>}
-          <span className="flex items-center gap-2">
+      <section className="app-hero relative overflow-hidden rounded-[24px] p-4 text-paper">
+        <div className="flex items-center gap-2">
+          <span className="text-[12.5px] text-paper/75">
+            {phase === 'live' && <span className="app-pulse me-1 inline-block h-2 w-2 rounded-full bg-[#7BE0B0] align-middle" aria-hidden />}
+            {phase === 'live' ? tr('مباشر', 'Live') : phase === 'scheduled' ? tr('قادم', 'Upcoming') : phase === 'paused' ? tr('متوقف مؤقتًا', 'Paused') : a.cancelled ? tr('ملغى', 'Cancelled') : tr('انتهى', 'Ended')}
+            {data.watchers ? <> · {tr(`${num(data.watchers)} يتابعون`, `${data.watchers} following`)}</> : null}
+          </span>
+          {endsSoon && <span className="rounded-full bg-[#C2362B] px-2.5 py-0.5 text-[12px] font-extrabold text-white">{tr('آخر دقائق', 'Final minutes')}</span>}
+          <span className="ms-auto flex items-center gap-2">
             <FollowBell a={a} myBid={myLast?.amount} size="lg" />
             {user && <button onClick={watch} disabled={busy} aria-pressed={!!mine?.watching} aria-label={tr('احفظ في المتابعة', 'Save')} className={iconBtn}><svg viewBox="0 0 24 24" className="h-5 w-5" fill={mine?.watching ? '#DDB965' : 'none'} stroke={mine?.watching ? '#DDB965' : 'currentColor'} strokeWidth="1.9" strokeLinejoin="round"><path d="M6 3h12v18l-6-4-6 4z" /></svg></button>}
           </span>
         </div>
-        <h1 className="relative mt-2 !text-[46px] font-extrabold !leading-tight !text-paper">{a.name}</h1>
-        {(phase === 'live' || phase === 'scheduled') ? (
-          <div className="relative">
-            <span className="block text-[13px] text-paper/70">{phase === 'live' ? tr('ينتهي خلال', 'Ends in') : tr('يبدأ بعد', 'Starts in')}</span>
-            <b className={`num block text-[34px] font-extrabold leading-tight ${endsSoon ? 'app-pulse text-[#FF9A8F]' : phase === 'live' && left < 3600_000 ? 'text-[#FF9A8F]' : 'text-gold-light'}`}>{left < 86_400_000 ? <Countdown to={phase === 'live' ? a.endsAt : a.startsAt} /> : humanLeft(left)}</b>
+        <div className="mt-2 flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <span className="block text-[12.5px] text-paper/75">{TYPE_LABEL[a.type]}{a.number ? <span className="num"> · {a.number}</span> : null}</span>
+            <h1 className="!m-0 truncate !text-[48px] font-extrabold !leading-[1.15] !text-paper">{a.name}</h1>
+            {leading && phase !== 'ended' && <span className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-[#7BE0B0]/20 px-2.5 py-0.5 text-[12.5px] font-bold text-[#7BE0B0]">● {tr('أنت المتصدر', 'You lead')}{mine?.autoMax ? <span className="num"> · {tr(`تلقائية حتى ${sar(mine.autoMax)}`, `auto to ${sar(mine.autoMax)}`)}</span> : null}</span>}
+            {outbidNow && <span className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-[#C2362B] px-2.5 py-0.5 text-[12.5px] font-bold text-white">{tr('تم تجاوزك', 'Outbid')} <span className="num">· {tr(`مزايدتك ${sar(myLast!.amount)}`, `yours ${sar(myLast!.amount)}`)}</span></span>}
           </div>
-        ) : <p className="relative text-[14px] text-paper/75">{phase === 'paused' ? (a.pauseReason || tr('المزايدة متوقفة مؤقتًا، ويُضاف وقت التوقف عند الاستئناف', 'Bidding is paused; the paused time is added back')) : a.cancelled ? tr('أُلغي المزاد', 'This auction was cancelled') : tr('انتهى المزاد', 'The auction has ended')}</p>}
-        {endsSoon && <span aria-hidden className="absolute inset-x-0 bottom-0 h-1.5 bg-paper/10"><span className="block h-full bg-[#FF6B5E] transition-[width] duration-1000 ease-linear" style={{ width: `${Math.max(0, Math.min(100, (left / (RULES.extendMinutes * 60_000 * 3)) * 100))}%` }} /></span>}
+          {(phase === 'live' || phase === 'scheduled') && <Ring to={phase === 'live' ? a.endsAt : a.startsAt} from={phase === 'live' ? a.startsAt : undefined} soon={endsSoon} window={RULES.extendMinutes * 60_000 * 3} />}
+        </div>
+        {phase === 'paused' || phase === 'ended' ? <p className="mt-2 text-[13.5px] text-paper/75">{phase === 'paused' ? (a.pauseReason || tr('المزايدة متوقفة مؤقتًا، ويُضاف وقت التوقف عند الاستئناف', 'Bidding is paused; the paused time is added back')) : a.cancelled ? tr('أُلغي المزاد', 'This auction was cancelled') : tr('انتهى المزاد', 'The auction has ended')}</p> : null}
+        <div className="mt-3 flex items-end gap-2 border-t border-paper/15 pt-3">
+          <span className="min-w-0 flex-1"><span className="block text-[12.5px] text-paper/75">{priceLabel}</span><b key={flash} className={`num block text-[32px] font-extrabold leading-tight ${flash ? 'bid-flash' : ''}`}>{sar(a.finalPrice ?? a.currentPrice)}</b></span>
+          {data.bids.length > 1 && phase !== 'ended' && Date.now() - Date.parse(data.bids[0].createdAt) < 3600_000 && <span className="num mb-1.5 text-[13px] font-bold text-[#7BE0B0]">↑ {num(data.bids[0].amount - data.bids[1].amount)} · {ago(data.bids[0].createdAt)}</span>}
+        </div>
       </section>
 
       {endsSoon && (
@@ -168,23 +178,7 @@ export default function AuctionDetail() {
       )}
       {phase !== 'ended' && ownInvest && <p className="app-card !p-3 text-[13.5px] leading-6 text-muted">{resale ? tr('هذا اسمك المعروض للبيع، ولا يمكنك المزايدة عليه.', 'This is your name on sale, so you cannot bid on it.') : tr('هذا اسمك المقدّم في «استثمار الاسم»، ولا يمكنك المزايدة عليه.', 'This is your «Name investment» name, so you cannot bid on it.')}</p>}
 
-      {leading && phase !== 'ended' && (
-        <div className="flex items-center gap-2.5 rounded-2xl bg-pine-soft px-4 py-3 text-pine"><Icon name="check" className="h-5 w-5" /><b className="text-[15px]">{tr('أنت المتصدر حاليًا', 'You are leading')}</b>{mine?.autoMax ? <span className="ms-auto text-[12.5px] font-bold">{tr(`تلقائية حتى ${sar(mine.autoMax)}`, `Auto up to ${sar(mine.autoMax)}`)}</span> : null}</div>
-      )}
-      {outbidNow && (
-        <div className="flex items-center gap-2.5 rounded-2xl border border-bad/30 bg-[#FBEAE8] px-4 py-2.5 text-bad">
-          <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M7 17L17 7M9 7h8v8" /></svg>
-          <span className="min-w-0 flex-1"><b className="block text-[15px]">{tr('تم تجاوزك', 'You were outbid')}</b><span className="num block text-[12.5px] text-ink/70">{tr(`مزايدتك الأخيرة ${sar(myLast!.amount)} · ${ago(myLast!.createdAt)}`, `Your last bid ${sar(myLast!.amount)} · ${ago(myLast!.createdAt)}`)}</span></span>
-          {!needDeposit && <button className="rounded-xl bg-pine px-4 py-2 text-[14px] font-extrabold text-paper" onClick={() => tryBid(min)}>{tr('زايد', 'Bid')}</button>}
-        </div>
-      )}
       {a.isWinner && phase === 'ended' && <div className="flex items-center gap-2.5 rounded-2xl border border-gold/50 bg-gold-soft px-4 py-3 text-gold-deep">{crown}<b className="text-[15px]">{tr('فزت بالمزاد', 'You won')}</b></div>}
-
-      <div className="grid grid-cols-3 gap-2">
-        <div className="app-card !p-2.5"><span className="block text-[12px] text-muted">{priceLabel}</span><b key={flash} className={`num block text-[18px] font-extrabold leading-tight ${flash ? 'bid-flash' : ''}`}>{sar(a.finalPrice ?? a.currentPrice)}</b></div>
-        <div className="app-card !p-2.5"><span className="block text-[12px] text-muted">{tr('المزايدات', 'Bids')}</span><b className="num block text-[18px] font-extrabold leading-tight">{num(a.bidCount)}</b></div>
-        <div className="app-card !p-2.5"><span className="block text-[12px] text-muted">{tr('أقل زيادة', 'Min. raise')}</span><b className="num block text-[18px] font-extrabold leading-tight">{sar(a.minIncrement)}</b></div>
-      </div>
 
       <section className="app-card !p-0 overflow-hidden">
         <div className="grid grid-cols-2 border-b border-line text-[15px] font-extrabold" role="tablist">
@@ -472,6 +466,7 @@ export default function AuctionDetail() {
         <PayModal open title={tr(`ضمان دخول مزاد «${a.name}»`, `Guarantee for “${a.name}”`)} amount={a.bidDeposit ?? RULES.resaleBidDeposit} onClose={() => setPayingDeposit(false)}
           onPay={async (m) => { try { setData(await api.payBidDeposit(a.id, m)); toast(tr('تم دفع الضمان، تقدر تزايد الآن', 'Guarantee paid, you can bid now')) } catch (e) { toast((e as Error).message, 'bad'); throw e } }} />
       )}
+      {IS_NATIVE && phase === 'live' && !ownInvest && <div aria-hidden className="h-[190px]" />}
       {phase === 'live' && !ownInvest && (
         <div className="app-bidbar fixed inset-x-0 bottom-0 z-40 border-t border-line bg-paper/95 px-4 py-3 shadow-[0_-8px_24px_-12px_rgba(0,0,0,.25)] backdrop-blur lg:hidden print:hidden">
           <div className="mx-auto flex max-w-xl items-center gap-3">
@@ -479,9 +474,20 @@ export default function AuctionDetail() {
               user && needDeposit
                 ? <button className="btn-gold w-full" onClick={() => setPayingDeposit(true)}>{tr('ادفع الضمان للمشاركة', 'Pay the guarantee to take part')}</button>
                 : user
-                ? <div className="w-full space-y-2">
-                    {!leading && <div className="grid grid-cols-3 gap-2">{[1, 2, 5].map((k) => <button key={k} type="button" className={`num min-h-[44px] rounded-xl border text-[15px] font-extrabold ${k === 1 ? 'border-2 border-pine bg-pine-soft text-pine' : 'border-line bg-paper'}`} onClick={() => { void haptic('tap'); tryBid(a.currentPrice + a.minIncrement * k) }}>+{num(a.minIncrement * k)}</button>)}</div>}
-                    <button className="btn-primary w-full !min-h-[54px] !text-[17px]" disabled={busy || leading} onClick={() => tryBid(min)}><Icon name="gavel" className="h-5 w-5" />{leading ? tr('أنت المتصدر', 'You are leading') : tr(`زايد بـ ${sar(min)}`, `Bid ${sar(min)}`)}</button>
+                ? <div className="w-full space-y-2.5">
+                    <div className="flex items-center gap-2 text-[13px]">
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${leading ? 'bg-pine' : outbidNow ? 'bg-bad' : 'bg-gold'}`} aria-hidden />
+                      <span className="min-w-0 flex-1 truncate">{leading ? tr('أنت المتصدر الآن', 'You are leading') : outbidNow ? <>{tr('تم تجاوزك · ', 'Outbid · ')}<b>{tr('ستعود متصدرًا', 'you will lead again')}</b></> : <b>{tr('ستصبح المتصدر', 'You will lead')}</b>}</span>
+                      <span className="num shrink-0 text-muted">{tr(`أقل زيادة ${sar(a.minIncrement)}`, `Min. raise ${sar(a.minIncrement)}`)}</span>
+                    </div>
+                    {!leading && <div className="grid grid-cols-3 gap-2">{[1, 2, 5].map((k) => { const v = a.currentPrice + a.minIncrement * k; return <button key={k} type="button" aria-pressed={pick === v} className={`num min-h-[42px] rounded-xl border text-[15px] font-extrabold ${pick === v ? 'border-2 border-pine bg-pine-soft text-pine' : 'border-line bg-paper'}`} onClick={() => { void haptic('tap'); setPick(v) }}>+{num(a.minIncrement * k)}</button> })}</div>}
+                    {leading
+                      ? <button className="btn-ghost w-full !min-h-[52px]" onClick={() => { setAutoOpen(true); setAsk(min) }}>{mine?.autoMax ? tr('تعديل المزايدة التلقائية', 'Edit auto-bid') : tr('احمِ تصدّرك بالمزايدة التلقائية', 'Protect your lead with auto-bid')}</button>
+                      : <SlideToBid label={tr(`اسحب للمزايدة بـ ${sar(pick)}`, `Slide to bid ${sar(pick)}`)} disabled={busy} onDone={async () => {
+                          if (pick >= BIG_BID && lockEnabled() && !(await verifyOwner(tr(`تأكيد مزايدة بمبلغ ${sar(pick)}`, `Confirm a bid of ${sar(pick)}`)))) return
+                          await bid(pick)
+                        }} />}
+                    {!leading && <button type="button" className="block w-full text-center text-[13px] font-bold text-pine" onClick={() => setAsk(pick)}>{tr('مبلغ آخر أو مزايدة تلقائية', 'Another amount or auto-bid')}</button>}
                   </div>
                 : <Link to="/login" state={{ from: loc.pathname }} className="btn-primary w-full">{tr('سجّل للمزايدة', 'Sign in to bid')}</Link>
             ) : <>
@@ -512,5 +518,33 @@ function AuctionSkeleton() {
         <Skeleton className="h-96 rounded-lg" />
       </div>
     </>
+  )
+}
+
+/** a bid is placed by sliding the handle across: a stray tap never bids */
+function SlideToBid({ label, onDone, disabled }: { label: string; onDone: () => Promise<void> | void; disabled?: boolean }) {
+  const track = useRef<HTMLDivElement>(null)
+  const [x, setX] = useState(0)
+  const [drag, setDrag] = useState<{ start: number; max: number } | null>(null)
+  const rtl = document.documentElement.dir === 'rtl'
+  const end = async () => {
+    if (!drag) return
+    const done = x >= drag.max * 0.85
+    setDrag(null)
+    if (done) { setX(drag.max); void haptic('success'); try { await onDone() } finally { setX(0) } } else setX(0)
+  }
+  return (
+    <div ref={track} className={`app-slide relative h-[58px] select-none overflow-hidden rounded-2xl bg-pine text-paper ${disabled ? 'opacity-60' : ''}`}>
+      <span className="pointer-events-none absolute inset-0 grid place-items-center px-16 text-center text-[16px] font-extrabold" style={{ opacity: drag ? Math.max(0.2, 1 - x / (drag.max || 1)) : 1 }}>{label}</span>
+      <button type="button" disabled={disabled} aria-label={label}
+        className="absolute top-[5px] grid h-12 w-12 touch-none place-items-center rounded-xl bg-white text-[#006B45] shadow"
+        style={{ [rtl ? 'right' : 'left']: 5, transform: `translateX(${rtl ? -x : x}px)`, transition: drag ? 'none' : 'transform .25s' }}
+        onPointerDown={(e) => { if (disabled) return; (e.target as HTMLElement).setPointerCapture(e.pointerId); setDrag({ start: e.clientX, max: (track.current?.clientWidth ?? 300) - 58 }) }}
+        onPointerMove={(e) => { if (!drag) return; const d = (e.clientX - drag.start) * (rtl ? -1 : 1); setX(Math.max(0, Math.min(drag.max, d))) }}
+        onPointerUp={() => void end()} onPointerCancel={() => { setDrag(null); setX(0) }}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void onDone() } }}>
+        <svg viewBox="0 0 24 24" className={`h-6 w-6 ${rtl ? '' : 'rotate-180'}`} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M14 6l-6 6 6 6M19 6l-6 6 6 6" /></svg>
+      </button>
+    </div>
   )
 }

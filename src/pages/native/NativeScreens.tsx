@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Ring } from '../../components/Ring'
 import { Icon } from '../../components/dash'
 import type { IconName } from '../../components/dash'
 import { Sheet } from '../../components/AppChrome'
@@ -11,7 +12,7 @@ import { useFines } from '../../components/Fines'
 import { ProfileCompletion } from '../owner/Profile'
 import { useClosed } from '../../components/SettingsUi'
 import { Countdown, Empty, Loading } from '../../components/ui'
-import { TYPE_CLS, TYPE_LABEL } from '../../lib/config'
+import { RULES, TYPE_CLS, TYPE_LABEL } from '../../lib/config'
 import { phaseOf } from '../../lib/demoApi'
 import { date, humanLeft, num, sar } from '../../lib/format'
 import { tr } from '../../lib/i18n'
@@ -97,6 +98,46 @@ export function AuctionTile({ a, mark, watching, onWatch }: { a: Auction; mark?:
   )
 }
 
+/** One auction in a list (refined): a letter tile, the name large with its category and my position, then price and time */
+export function AuctionRow({ a, mark, watching, onWatch }: { a: Auction; mark?: Mark; watching?: boolean; onWatch?: () => void }) {
+  const phase: AuctionPhase = a.paused ? 'live' : phaseOf(a)
+  const ended = phase === 'ended'
+  const m = mark ?? (a.isLeader && !ended ? 'leading' : null)
+  const to = Date.parse(phase === 'scheduled' ? a.startsAt : a.endsAt)
+  const left = to - Date.now()
+  const urgent = phase === 'live' && !a.paused && left < 3600_000
+  const tone = [...a.name].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 2 ? 'g' : 'o'
+  return (
+    <li className="flex items-center">
+      <Link to={`/auctions/${a.id}`} className={`flex min-w-0 flex-1 items-center gap-3 py-3 ps-4 active:bg-pine-soft/60 ${onWatch ? 'pe-1' : 'pe-4'}`}>
+        <span className={`app-letter ${tone}`} aria-hidden>{[...a.name.replace(/^ال/, '')][0]}</span>
+        <span className="min-w-0 flex-1 text-start">
+          <span className="flex items-center gap-1.5 whitespace-nowrap"><b className="min-w-0 truncate text-[21px] font-extrabold leading-tight">{a.name}</b><span className="app-tag">{TYPE_LABEL[a.type]}</span><StatusPill a={a} m={m} phase={phase} /></span>
+          <span className="num block truncate text-[12.5px] text-muted">{a.number ? `${a.number} · ` : ''}{a.bidCount ? tr(`${num(a.bidCount)} مزايدات`, `${a.bidCount} bids`) : tr('لا مزايدات بعد', 'No bids yet')}</span>
+        </span>
+        <span className="grid shrink-0 justify-items-end text-end">
+          <b className="num text-[16px] font-extrabold">{sar(a.finalPrice ?? a.currentPrice)}</b>
+          <span className={`num text-[12.5px] ${urgent ? 'font-bold text-bad' : 'text-muted'}`}>{a.paused ? tr('متوقف مؤقتًا', 'Paused') : ended ? tr('انتهى', 'Ended') : left < 86_400_000 ? <Countdown to={phase === 'scheduled' ? a.startsAt : a.endsAt} /> : humanLeft(left)}</span>
+        </span>
+      </Link>
+      {onWatch && <button type="button" className={`app-row-save ${watching ? 'on' : ''}`} aria-pressed={!!watching} aria-label={tr('احفظ في المتابعة', 'Save')} onClick={onWatch}><Bookmark on={!!watching} /></button>}
+    </li>
+  )
+}
+
+/** auctions in a card, optionally split into the last hour and later */
+function AuctionList({ list, split, row }: { list: Auction[]; split?: boolean; row: (a: Auction) => React.ReactNode }) {
+  const soon = split ? list.filter((a) => !a.paused && phaseOf(a) === 'live' && Date.parse(a.endsAt) - Date.now() < 3600_000) : []
+  const rest = split ? list.filter((a) => !soon.includes(a)) : list
+  return (
+    <section className="app-list overflow-hidden">
+      {soon.length > 0 && <><p className="px-4 pb-1 pt-2.5 text-[13px] font-extrabold text-bad">{tr('آخر ساعة', 'Last hour')}</p><ul className="divide-y divide-line/70">{soon.map(row)}</ul></>}
+      {soon.length > 0 && rest.length > 0 && <p className="border-t border-line/70 px-4 pb-1 pt-2.5 text-[13px] font-extrabold text-muted">{tr('لاحقًا', 'Later')}</p>}
+      <ul className="divide-y divide-line/70">{rest.map(row)}</ul>
+    </section>
+  )
+}
+
 function Chips<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: [T, string][] }) {
   return (
     <div className="app-chips" role="tablist">
@@ -145,25 +186,35 @@ export function NativeAuctions() {
   }
   async function toggle(id: string) { try { await api.toggleWatch(id); watch.reload() } catch { /* sign-in lost */ } }
   const needLogin = (tab !== 'all') && !owner
+  const liveMine = (bids.data ?? []).filter((b) => phaseOf(b.auction) === 'live')
+  const leadN = liveMine.filter((b) => b.auction.isLeader).length
 
   return (
     <div>
-      <div className="mb-3 flex items-end justify-between">
-        <h1 className="!text-[28px] !font-extrabold">{tr('المزادات', 'Auctions')}</h1>
-        {tab === 'all' && phase === 'live' && all.data && <span className="num mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-pine"><span className="h-2 w-2 rounded-full bg-[#22A55B]" />{tr(`${num(all.data.length)} مزادًا مباشرًا`, `${all.data.length} live`)}</span>}
-      </div>
-      {tab === 'all' && (
-        <div className="mb-3 flex items-center gap-2">
-          <div className="app-search !mb-0 flex-1"><svg viewBox="0 0 24 24" className="h-5 w-5 text-ink/70" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg><input type="search" placeholder={tr('ابحث باسم المزاد أو رقمه', 'Search a name or number')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={tr('البحث عن اسم', 'Search a name')} /></div>
-          <button type="button" className="app-filterbtn dark" onClick={() => setFilt(true)} aria-label={tr('تصفية وترتيب', 'Filter and sort')}><svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg></button>
-        </div>
+      <h1 className="mb-1 !text-[28px] !font-extrabold">{tr('المزادات', 'Auctions')}</h1>
+      <nav className="app-utabs" role="tablist" aria-label={tr('أقسام المزادات', 'Auction sections')}>
+        {([['live', tr('مباشر', 'Live'), tab === 'all' && phase === 'live' ? all.data?.length : undefined], ['mine', tr('مزايداتي', 'My bids'), bids.data?.length], ['watch', tr('المحفوظة', 'Saved'), watch.data?.length], ['scheduled', tr('قادمة', 'Upcoming'), undefined], ['ended', tr('منتهية', 'Ended'), undefined]] as [string, string, number | undefined][]).map(([v, l, n]) => {
+          const on = v === 'mine' || v === 'watch' ? tab === v : tab === 'all' && phase === v
+          return <button key={v} role="tab" aria-selected={on} className={on ? 'on' : ''} onClick={() => { if (v === 'mine' || v === 'watch') { setTab(v); setType('all') } else { setTab('all'); setPhase(v as AuctionPhase) } }}>{l}{n ? <span className="num"> {num(n)}</span> : null}</button>
+        })}
+      </nav>
+      {owner && liveMine.length > 0 && tab === 'all' && phase === 'live' && (
+        <button type="button" className="app-card mt-3 block w-full !p-3.5 text-start" onClick={() => setTab('mine')}>
+          <span className="flex items-center justify-between text-[14px]"><b>{tr('مزايداتي الجارية', 'My live bids')}</b><span className="num text-muted">{sar(liveMine.reduce((n, b) => n + b.amount, 0))}</span></span>
+          <span className="mt-2 flex h-1.5 gap-[3px]" aria-hidden>{leadN > 0 && <span className="rounded bg-pine" style={{ flex: leadN }} />}{liveMine.length - leadN > 0 && <span className="rounded bg-bad" style={{ flex: liveMine.length - leadN }} />}</span>
+          <span className="mt-1.5 flex justify-between text-[12.5px]"><span><span className="text-pine">●</span> {tr(`متصدر في ${num(leadN)}`, `Leading in ${leadN}`)}</span>{liveMine.length - leadN > 0 && <span><span className="text-bad">●</span> {tr(`تم تجاوزك في ${num(liveMine.length - leadN)}`, `Outbid in ${liveMine.length - leadN}`)}</span>}</span>
+        </button>
       )}
-      <div className="app-chips" role="tablist">
-        {([['all', tr('الكل', 'All'), all.data?.length], ['mine', tr('مزايداتي', 'My bids'), bids.data?.length], ['watch', tr('المحفوظة', 'Saved'), watch.data?.length]] as ['all' | 'mine' | 'watch', string, number | undefined][]).map(([v, l, n]) => (
-          <button key={v} role="tab" aria-selected={tab === v} className={`app-chip ${tab === v ? 'on' : ''}`} onClick={() => { setTab(v); if (v !== 'all') setType('all') }}>{n ? <span className="num">{num(n)} </span> : null}{l}</button>
-        ))}
-        {tab === 'all' && (['bakkar', 'qaadan', 'manqiya'] as NameType[]).map((t) => <button key={t} type="button" aria-pressed={t === type} className={`app-chip ${t === type ? 'on' : ''}`} onClick={() => setType(t === type ? 'all' : t)}>{TYPE_LABEL[t]}</button>)}
-      </div>
+      {tab === 'all' && (
+        <>
+          <div className="mt-3 flex items-center gap-2">
+            <div className="app-search !mb-0 flex-1"><svg viewBox="0 0 24 24" className="h-5 w-5 text-ink/70" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg><input type="search" placeholder={tr('ابحث باسم المزاد أو رقمه', 'Search a name or number')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={tr('البحث عن اسم', 'Search a name')} /></div>
+            <button type="button" className="app-filterbtn" onClick={() => setFilt(true)} aria-label={tr('ترتيب', 'Sort')}><svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg></button>
+          </div>
+          <div className="app-chips !mt-2.5">{(['all', 'bakkar', 'qaadan', 'manqiya'] as (NameType | 'all')[]).map((t) => <button key={t} type="button" aria-pressed={t === type} className={`app-chip ${t === type ? 'on' : ''}`} onClick={() => setType(t)}>{t === 'all' ? tr('الكل', 'All') : TYPE_LABEL[t]}</button>)}</div>
+        </>
+      )}
+      <div className="mt-3" />
 
       {needLogin ? (
         <Empty title={tr('سجّل الدخول لمتابعة مزايداتك', 'Sign in to follow your bids')}><button className="btn-primary" onClick={() => nav('/login')}>{tr('تسجيل الدخول', 'Sign in')}</button></Empty>
@@ -171,21 +222,21 @@ export function NativeAuctions() {
         <>
           <Sheet open={filt} onClose={() => setFilt(false)} title={tr('تصفية المزادات', 'Filter auctions')}>
             <p className="mb-2 text-[13px] font-bold text-muted">{tr('حالة المزاد', 'Auction status')}</p>
-            <Chips value={phase} onChange={(v) => { setPhase(v); setFilt(false) }} options={[['live', tr('جارية', 'Live')], ['scheduled', tr('قادمة', 'Upcoming')], ['ended', tr('منتهية', 'Ended')], ['all', tr('الكل', 'All')]]} />
+            <Chips value={phase} onChange={(v) => { setPhase(v); setFilt(false) }} options={[['live', tr('جارية', 'Live')], ['scheduled', tr('قادمة', 'Upcoming')], ['ended', tr('منتهية', 'Ended')], ['all', tr('كل الحالات', 'Any status')]]} />
             <p className="mb-2 mt-3 text-[13px] font-bold text-muted">{tr('الترتيب', 'Sort')}</p>
             <Chips value={sort} onChange={(v) => { setSort(v); setFilt(false) }} options={SORTS()} />
           </Sheet>
           {all.loading && !all.data ? <Loading /> : all.data?.length
-            ? <>{sort === 'ending' && phase === 'live' && <p className="mb-2 text-[13px] font-bold text-muted">{tr('ينتهي قريبًا', 'Ending soon')}</p>}<div className="space-y-3">{sortAuctions(all.data, sort).map((a) => <AuctionTile key={a.id} a={a} mark={markOf(a)} mine={myBid.get(a.id)?.amount} watching={watched.has(a.id)} onWatch={owner ? () => void toggle(a.id) : undefined} />)}</div></>
+            ? <AuctionList list={sortAuctions(all.data, sort)} split={sort === 'ending' && phase === 'live'} row={(a) => <AuctionRow key={a.id} a={a} mark={markOf(a)} watching={watched.has(a.id)} onWatch={owner ? () => void toggle(a.id) : undefined} />} />
             : <Empty title={tr('لا توجد مزادات بهذه التصفية', 'No auctions match this filter')} />}
         </>
       ) : tab === 'mine' ? (
         bids.loading && !bids.data ? <Loading /> : bids.data?.length
-          ? <div className="space-y-3">{bids.data.map((b) => <AuctionTile key={b.id} a={b.auction} mark={markOf(b.auction)} mine={b.amount} watching={watched.has(b.auctionId)} onWatch={() => void toggle(b.auctionId)} />)}</div>
+          ? <AuctionList list={bids.data.map((b) => b.auction)} row={(a) => <AuctionRow key={a.id} a={a} mark={markOf(a)} watching={watched.has(a.id)} onWatch={() => void toggle(a.id)} />} />
           : <Empty title={tr('لم تزايد على أي اسم بعد', 'You have not bid on any name yet')}><button className="btn-primary" onClick={() => setTab('all')}>{tr('تصفّح المزادات', 'Browse auctions')}</button></Empty>
       ) : (
         watch.loading && !watch.data ? <Loading /> : watch.data?.length
-          ? <div className="space-y-3">{watch.data.map((a) => <AuctionTile key={a.id} a={a} mark={markOf(a)} mine={myBid.get(a.id)?.amount} watching onWatch={() => void toggle(a.id)} />)}</div>
+          ? <AuctionList list={watch.data} row={(a) => <AuctionRow key={a.id} a={a} mark={markOf(a)} watching onWatch={() => void toggle(a.id)} />} />
           : <Empty title={tr('لا تتابع أي مزاد بعد', 'You are not watching any auctions yet')}><p className="text-muted">{tr('اضغط على علامة الحفظ في بطاقة أي مزاد لمتابعته، وننبهك قبل بدايته وقبل نهايته.', 'Tap the bookmark on any auction to follow it; we notify you before it starts and ends.')}</p></Empty>
       )}
     </div>
@@ -203,23 +254,6 @@ function Alert({ to, tone = 'red', icon, title, aside }: { to: string; tone?: 'r
 }
 
 const Chevron = () => <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-ink/60 rtl:rotate-180" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5l7 7-7 7" /></svg>
-
-/** a live bid on the home screen (proposal A): position, name, price and time left in a compact tile */
-function BidCard({ a, myBid }: { a: Auction; myBid?: number }) {
-  const lead = !!a.isLeader
-  const left = Date.parse(a.endsAt) - Date.now()
-  return (
-    <Link to={`/auctions/${a.id}`} className="app-card flex flex-col !rounded-[20px] !p-3.5">
-      <span className="flex items-center justify-between gap-1">
-        {myBid !== undefined ? (lead ? <span className="app-tag ok">{tr('متصدر', 'Leading')}</span> : <span className="app-tag bad">{tr('تم تجاوزك', 'Outbid')}</span>) : <span className="app-tag ok">{tr('مباشر', 'Live')}</span>}
-        <span className="text-[11.5px] font-bold text-muted">{TYPE_LABEL[a.type]}</span>
-      </span>
-      <b className="mt-2 block truncate text-[22px] font-extrabold leading-tight">{a.name}</b>
-      <span className="num mt-0.5 block text-[12.5px] text-muted">{myBid !== undefined && lead ? tr(`مزايدتك ${sar(myBid)}`, `Your bid ${sar(myBid)}`) : tr(`الأعلى ${sar(a.currentPrice)}`, `Top ${sar(a.currentPrice)}`)}</span>
-      <span className={`num mt-2 flex items-center gap-1 text-[15px] font-extrabold ${left < 3600_000 ? 'text-bad' : ''}`}><Icon name="clock" className="h-4 w-4" />{left < 86_400_000 ? <Countdown to={a.endsAt} /> : humanLeft(left)}</span>
-    </Link>
-  )
-}
 
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? tr('صباح الخير', 'Good morning') : tr('مساء الخير', 'Good evening') }
 
@@ -251,53 +285,96 @@ export function NativeDash() {
   const sortedBids = [...liveBids].sort((x, y) => Number(!!x.auction.isLeader) - Number(!!y.auction.isLeader) || Date.parse(x.auction.endsAt) - Date.parse(y.auction.endsAt))
   const soon = [...(live.data ?? [])].sort((a, b) => Date.parse(a.endsAt) - Date.parse(b.endsAt)).slice(0, 4)
 
+  // the one thing that needs the owner now: the outbid live bid that ends first
+  const urgent = [...outbid].sort((x, y) => Date.parse(x.auction.endsAt) - Date.parse(y.auction.endsAt))[0]
+  const otherAlerts = urgent ? alerts.filter((x) => (x as React.ReactElement).key !== urgent.id) : alerts
+  const strip = liveBids.length ? sortedBids.map((b) => b.auction) : soon
+  const myNames = names.data ?? []
+  const noLogo = myNames.filter((n) => !n.logo && n.logoStatus !== 'pending').length
+
   return (
     <div className="space-y-3.5">
-      <div>
-        <span className="block text-[14px] font-bold text-muted">{greeting()}</span>
-        <h1 className="!text-[26px] !font-extrabold !leading-tight">{user?.fullName.split(' ').filter((_, i, w) => i === 0 || i === w.length - 1).join(' ') ?? ''}</h1>
-      </div>
+      <p className="text-[14px] text-muted">{greeting()}{user ? `، ${user.fullName.split(' ')[0]}` : ''}{urgent ? <> · <b className="text-bad">{tr('مزاد يحتاجك الآن', 'An auction needs you')}</b></> : null}</p>
+      <h1 className="sr-only">{tr('الرئيسية', 'Home')}</h1>
 
-      <section className="app-wallet2">
-        <span className="block text-[13.5px] text-paper/75">{tr('رصيد المحفظة', 'Wallet balance')}</span>
-        <span className="num block text-[34px] font-extrabold leading-tight">{wallet.data ? sar(wallet.data.balance) : '…'}</span>
-        {!!wallet.data?.held && <span className="num mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-paper/10 px-3 py-1 text-[12.5px] font-bold text-gold-light"><Icon name="lock" className="h-3.5 w-3.5" />{tr(`ضمانات محجوزة ${sar(wallet.data.held)}`, `Guarantees held ${sar(wallet.data.held)}`)}</span>}
-        <div className="mt-3 grid grid-cols-3 gap-2">
-          <Link to="/dashboard/wallet" state={{ topup: true }} className="app-wbtn gold">{tr('شحن', 'Top up')}</Link>
-          <Link to="/dashboard/wallet" state={{ to: 'bank' }} className="app-wbtn">{tr('سحب', 'Withdraw')}</Link>
-          <Link to="/dashboard/wallet" state={{ to: 'txs' }} className="app-wbtn">{tr('الحركات', 'Activity')}</Link>
+      {urgent ? (
+        <section className="app-hero rounded-[22px] p-4 text-paper">
+          <div className="flex items-center gap-2 text-[12.5px]"><span className="rounded-full bg-[#C2362B] px-2.5 py-0.5 font-extrabold text-white">{tr('تم تجاوزك', 'Outbid')}</span><span className="text-paper/75"><span className="app-pulse me-1 inline-block h-2 w-2 rounded-full bg-[#7BE0B0] align-middle" aria-hidden />{tr('مباشر', 'Live')}</span></div>
+          <div className="mt-2 flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <span className="num block text-[12.5px] text-paper/75">{TYPE_LABEL[urgent.auction.type]}{urgent.auction.number ? ` · ${urgent.auction.number}` : ''}</span>
+              <b className="block truncate text-[42px] font-extrabold leading-[1.15]">{urgent.auction.name}</b>
+              <span className="num block text-[13px] text-paper/75">{tr('الأعلى الآن', 'Top now')} <b className="text-[16px] text-paper">{sar(urgent.auction.currentPrice)}</b> · {tr(`مزايدتك ${sar(urgent.amount)}`, `yours ${sar(urgent.amount)}`)}</span>
+            </div>
+            <Ring to={urgent.auction.endsAt} from={urgent.auction.startsAt} soon={Date.parse(urgent.auction.endsAt) - Date.now() < RULES.extendMinutes * 180_000} window={RULES.extendMinutes * 180_000} />
+          </div>
+          <Link to={`/auctions/${urgent.auction.id}`} className="mt-3.5 grid h-[52px] place-items-center rounded-2xl bg-white text-[17px] font-extrabold text-[#004D33]">{tr(`زايد بـ ${sar(urgent.auction.currentPrice + urgent.auction.minIncrement)}`, `Bid ${sar(urgent.auction.currentPrice + urgent.auction.minIncrement)}`)}</Link>
+          <p className="mt-2 text-center text-[12px] text-paper/75">{tr('ستعود متصدرًا', 'You will lead again')}</p>
+        </section>
+      ) : null}
+
+      {urgent ? (
+        <div className="app-card flex items-center gap-3 !p-3">
+          <span className="app-mi !h-10 !w-10"><Icon name="wallet" className="h-5 w-5" /></span>
+          <Link to="/dashboard/wallet" className="min-w-0 flex-1"><span className="block text-[12.5px] text-muted">{tr('المحفظة', 'Wallet')}</span><b className="num text-[19px] font-extrabold">{wallet.data ? sar(wallet.data.balance) : '…'}</b>{wallet.data?.held ? <span className="num text-[12px] text-muted"> · {tr(`محجوز ${sar(wallet.data.held)}`, `held ${sar(wallet.data.held)}`)}</span> : null}</Link>
+          <Link to="/dashboard/wallet" state={{ topup: true }} className="rounded-xl bg-gold px-4 py-2 text-[14px] font-extrabold text-ink">{tr('شحن', 'Top up')}</Link>
         </div>
-      </section>
+      ) : (
+        <section className="app-hero rounded-[22px] p-4 text-paper">
+          <span className="block text-[13px] text-paper/75">{tr('رصيد المحفظة', 'Wallet balance')}</span>
+          <b className="num block text-[34px] font-extrabold leading-tight">{wallet.data ? sar(wallet.data.balance) : '…'}</b>
+          {!!wallet.data?.held && <>
+            <span className="mt-3 flex h-1.5 gap-[3px]" aria-hidden><span className="rounded bg-[#7BE0B0]" style={{ flex: wallet.data.balance || 1 }} /><span className="rounded bg-[#F3D38B]" style={{ flex: wallet.data.held }} /></span>
+            <span className="num mt-1.5 flex justify-between text-[12.5px]"><span><span className="text-[#7BE0B0]">●</span> {tr('متاح للمزايدة', 'Available')}</span><span><span className="text-[#F3D38B]">●</span> {tr(`ضمانات محجوزة ${sar(wallet.data.held)}`, `Held ${sar(wallet.data.held)}`)}</span></span>
+          </>}
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            <Link to="/dashboard/wallet" state={{ topup: true }} className="app-wbtn gold">{tr('شحن', 'Top up')}</Link>
+            <Link to="/dashboard/wallet" state={{ to: 'bank' }} className="app-wbtn">{tr('سحب', 'Withdraw')}</Link>
+            <Link to="/dashboard/wallet" state={{ to: 'txs' }} className="app-wbtn">{tr('الحركات', 'Activity')}</Link>
+          </div>
+        </section>
+      )}
 
-      {alerts.length > 0 && (
+      {otherAlerts.length > 0 && (
         <div className="space-y-2">
-          {alerts.slice(0, showAll ? undefined : 2)}
-          {alerts.length > 2 && <button type="button" className="w-full py-1 text-center text-[13.5px] font-bold text-pine" onClick={() => setShowAll(!showAll)}>{showAll ? tr('إخفاء', 'Hide') : tr(alerts.length === 3 ? 'تنبيه آخر' : `${num(alerts.length - 2)} تنبيهات أخرى`, `${alerts.length - 2} more alerts`)}</button>}
+          {otherAlerts.slice(0, showAll ? undefined : 2)}
+          {otherAlerts.length > 2 && <button type="button" className="w-full py-1 text-center text-[13.5px] font-bold text-pine" onClick={() => setShowAll(!showAll)}>{showAll ? tr('إخفاء', 'Hide') : tr(otherAlerts.length === 3 ? 'تنبيه آخر' : `${num(otherAlerts.length - 2)} تنبيهات أخرى`, `${otherAlerts.length - 2} more alerts`)}</button>}
         </div>
       )}
       <ProfileCompletion />
 
-      <div className="flex items-center justify-between pt-1">
-        <h2 className="text-[19px] font-extrabold">{liveBids.length ? tr('مزايداتي الجارية', 'My live bids') : tr('مزادات قريبة من الانتهاء', 'Closing soon')}</h2>
-        <Link to="/auctions" className="text-[14px] font-bold text-pine">{liveBids.length ? tr(`الكل (${num(liveBids.length)})`, `All (${liveBids.length})`) : tr('عرض الكل', 'View all')}</Link>
+      <div className="flex items-baseline justify-between pt-1">
+        <h2 className="text-[19px] font-extrabold">{liveBids.length ? tr('مزايداتي الجارية', 'My live bids') : tr('تنتهي قريبًا', 'Ending soon')}</h2>
+        <Link to="/auctions" className="text-[14px] font-bold text-pine">{tr('كل المزادات', 'All auctions')}</Link>
       </div>
-      {liveBids.length ? (
-        <ul className="grid grid-cols-2 gap-2.5">{sortedBids.slice(0, 4).map((b) => <li key={b.id} className="min-w-0"><BidCard a={b.auction} myBid={b.amount} /></li>)}</ul>
-      ) : soon.length ? (
-        <ul className="grid grid-cols-2 gap-2.5">{soon.map((a) => <li key={a.id} className="min-w-0"><BidCard a={a} /></li>)}</ul>
+      {strip.length ? (
+        <ul className="-mx-3.5 flex gap-2.5 overflow-x-auto px-3.5 pb-1 [scrollbar-width:none]">{strip.slice(0, 8).map((a) => {
+          const mineB = liveBids.find((b) => b.auctionId === a.id)
+          const left = Date.parse(a.endsAt) - Date.now()
+          return (
+            <li key={a.id} className="w-[150px] shrink-0">
+              <Link to={`/auctions/${a.id}`} className="app-card block !p-3">
+                <span className="flex items-center justify-between gap-1"><span className="app-tag">{TYPE_LABEL[a.type]}</span>{mineB && (a.isLeader ? <span className="app-tag ok">{tr('متصدر', 'Leading')}</span> : <span className="app-tag bad">{tr('متجاوز', 'Outbid')}</span>)}</span>
+                <b className="mt-1.5 block truncate text-[22px] font-extrabold leading-tight">{a.name}</b>
+                <b className="num block text-[15px]">{sar(a.currentPrice)}</b>
+                <span className={`num mt-0.5 block text-[13px] ${left < 3600_000 ? 'font-bold text-bad' : 'text-muted'}`}>{left < 86_400_000 ? <Countdown to={a.endsAt} /> : humanLeft(left)}</span>
+              </Link>
+            </li>
+          )
+        })}</ul>
       ) : <p className="app-card text-center text-muted">{tr('لا توجد مزادات جارية الآن.', 'No live auctions right now.')}</p>}
 
-      <Link to="/dashboard/requests/new" className="app-card flex items-center gap-3 !p-3.5">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[14px] bg-gold text-paper"><Icon name="plus" className="h-6 w-6" /></span>
-        <span className="min-w-0 flex-1 text-start"><b className="block text-[16px] font-extrabold">{requestsClosed ? tr('الطلبات مغلقة حاليًا', 'Requests are closed') : tr('طلب شعار جديد', 'New name request')}</b><span className="text-[12.5px] text-muted">{tr('3 أسماء تراجعها اللجنة ثم تُطرح في مزاد', 'Three names, reviewed by the committee, then auctioned')}</span></span>
+      <Link to="/dashboard/names" className="app-card flex items-center gap-3 !p-3">
+        <span className="flex">{myNames.slice(0, 3).map((n, i) => <span key={n.id} className={`grid h-9 w-9 place-items-center overflow-hidden rounded-[11px] border-2 border-paper ${i % 2 ? 'bg-pine-soft text-pine' : 'bg-gold-soft text-gold-deep'} ${i ? '-ms-2.5' : ''}`}>{n.logo ? <img src={api.logoSrc(n)} alt="" className="h-full w-full object-contain p-0.5" /> : <b className="text-[15px]">{[...n.name.replace(/^ال/, '')][0]}</b>}</span>)}</span>
+        <span className="min-w-0 flex-1"><b className="block text-[15.5px]">{tr('أسمائي ووسومي', 'My names & marks')}</b><span className="text-[12.5px] text-muted">{tr(`${num(myNames.length)} أسماء`, `${myNames.length} names`)}{noLogo ? tr(` · ${num(noLogo)} بدون وسم`, ` · ${noLogo} without a mark`) : ''}</span></span>
         <Chevron />
       </Link>
 
-      <div className="grid grid-cols-3 gap-2">
-        <Link to="/dashboard/names" className="app-stat"><b className="num text-[20px]">{num(names.data?.length ?? 0)}</b><span>{tr('أسمائي', 'My names')}</span></Link>
-        <Link to="/dashboard/requests" className="app-stat"><b className="num text-[20px]">{num(reqs.data?.filter((r) => r.status === 'under_review').length ?? 0)}</b><span>{tr('قيد المراجعة', 'In review')}</span></Link>
-        <Link to="/dashboard/invoices" className="app-stat"><b className="num text-[20px]">{num(unpaid.length)}</b><span>{tr('فواتير مستحقة', 'Invoices due')}</span></Link>
-      </div>
+      <Link to="/dashboard/requests/new" className="app-card flex items-center gap-3 !p-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-gold text-ink"><Icon name="plus" className="h-5 w-5" /></span>
+        <span className="min-w-0 flex-1"><b className="block text-[15.5px]">{requestsClosed ? tr('الطلبات مغلقة حاليًا', 'Requests are closed') : tr('طلب شعار جديد', 'New name request')}</b><span className="text-[12.5px] text-muted">{tr(`${num(reqs.data?.filter((r) => r.status === 'under_review').length ?? 0)} قيد المراجعة · ${num(unpaid.length)} فواتير مستحقة`, `${reqs.data?.filter((r) => r.status === 'under_review').length ?? 0} in review · ${unpaid.length} invoices due`)}</span></span>
+        <Chevron />
+      </Link>
     </div>
   )
 }
@@ -391,31 +468,30 @@ export function NativeWallet() {
   const totalOut = (data?.txs ?? []).filter((t) => t.amount < 0).reduce((n, t) => n - t.amount, 0)
   return (
     <div className="space-y-4">
-      <section className="app-wallet2">
-        <span className="block text-[13.5px] text-paper/75">{tr('الرصيد المتاح', 'Available balance')}</span>
-        <span className="num block text-[36px] font-extrabold leading-tight">{data ? sar(data.balance) : '…'}</span>
-        {!!data?.held && <span className="mt-1 block text-[12.5px] text-paper/70">{tr(`إضافةً إلى ${sar(data.held)} ضمانات محجوزة تُعاد أو تُخصم عند انتهاء طلباتك ومزاداتك`, `Plus ${sar(data.held)} in guarantees, returned or applied when your requests and auctions finish`)}</span>}
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <span className="rounded-2xl bg-paper/10 px-3 py-2.5"><span className="block text-[12px] text-paper/70">{tr('إجمالي ما دخل', 'Total in')}</span><b className="num text-[17px]">{sar(totalIn)}</b></span>
-          <span className="rounded-2xl bg-paper/10 px-3 py-2.5"><span className="block text-[12px] text-paper/70">{tr('إجمالي ما خرج', 'Total out')}</span><b className="num text-[17px]">{sar(totalOut)}</b></span>
+      <section className="app-card !rounded-[22px] !p-4">
+        <span className="block text-[13.5px] text-muted">{tr('الرصيد المتاح للمزايدة', 'Available to bid')}</span>
+        <b className="num block text-[38px] font-extrabold leading-tight">{data ? sar(data.balance) : '…'}</b>
+        {!!data?.held && <>
+          <span className="mt-3 flex h-2 gap-[3px]" aria-hidden><span className="rounded bg-pine" style={{ flex: data.balance || 1 }} /><span className="rounded bg-gold" style={{ flex: data.held }} /></span>
+          <span className="num mt-2 flex justify-between gap-2 text-[13px]"><span><span className="text-pine">●</span> {tr(`متاح ${sar(data.balance)}`, `Available ${sar(data.balance)}`)}</span><span><span className="text-gold">●</span> {tr(`ضمانات محجوزة ${sar(data.held)}`, `Held ${sar(data.held)}`)}</span></span>
+          <span className="mt-1 block text-[12px] text-muted">{tr('الضمانات تُعاد أو تُخصم عند انتهاء طلباتك ومزاداتك.', 'Guarantees come back or are applied when your requests and auctions finish.')}</span>
+        </>}
+        <div className="mt-4 grid grid-cols-[1.4fr_1fr] gap-2">
+          <button className="app-act gold" onClick={() => setTop(true)}>{tr('شحن', 'Top up')}</button>
+          <button className="app-act" onClick={() => document.getElementById('wallet-bank')?.scrollIntoView({ behavior: 'smooth' })}>{tr('سحب للبنك', 'Withdraw')}</button>
         </div>
       </section>
-      <div className="grid grid-cols-3 gap-2">
-        <button className="app-act gold" onClick={() => setTop(true)}>{tr('شحن', 'Top up')}</button>
-        <button className="app-act" onClick={() => document.getElementById('wallet-bank')?.scrollIntoView({ behavior: 'smooth' })}>{tr('سحب', 'Withdraw')}</button>
-        <button className="app-act" onClick={() => document.getElementById('wallet-txs')?.scrollIntoView({ behavior: 'smooth' })}>{tr('كشف الحركات', 'Statement')}</button>
-      </div>
       <div id="wallet-txs" className="flex items-center justify-between gap-2 pt-1">
-        <h2 className="text-[19px] font-extrabold">{tr('الحركات', 'Activity')}</h2>
+        <h2 className="text-[19px] font-extrabold">{tr('الحركات', 'Activity')} <span className="num text-[12.5px] font-medium text-muted">+{num(totalIn)} · −{num(totalOut)}</span></h2>
         <div className="app-chips !m-0 !p-0">{([['all', tr('الكل', 'All')], ['in', tr('وارد', 'In')], ['out', tr('صادر', 'Out')]] as ['all' | 'in' | 'out', string][]).map(([v, l]) => <button key={v} type="button" className={`app-chip !py-1.5 ${kind === v ? 'on' : ''}`} onClick={() => setKind(v)}>{l}</button>)}</div>
       </div>
       {loading && !data ? <Loading /> : txs.length ? (
         <ul className="app-list">
           {txs.map((t) => (
             <li key={t.id} className="flex items-center gap-3 px-4 py-3">
-              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl text-[20px] font-bold ${t.amount > 0 ? 'bg-pine-soft text-pine' : 'bg-[#FBEAE8] text-bad'}`} aria-hidden>{t.amount > 0 ? '+' : '−'}</span>
+              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl text-[20px] font-bold ${t.amount > 0 ? 'bg-pine-soft text-pine' : 'bg-stone text-ink/70'}`} aria-hidden>{t.amount > 0 ? '+' : '−'}</span>
               <span className="min-w-0 flex-1 text-start"><b className="block truncate text-[15px]">{K[t.kind] ?? t.kind}</b><span className="block truncate text-[12.5px] text-muted">{date(t.createdAt)}{t.note ? ` · ${LT(t.note)}` : ''}</span></span>
-              <span dir="ltr" className={`num shrink-0 text-[16px] font-extrabold ${t.amount > 0 ? 'text-pine' : 'text-bad'}`}>{t.amount > 0 ? '+' : '−'}{sar(Math.abs(t.amount))}</span>
+              <span dir="ltr" className={`num shrink-0 text-[16px] font-extrabold ${t.amount > 0 ? 'text-pine' : 'text-ink'}`}>{t.amount > 0 ? '+' : '−'}{sar(Math.abs(t.amount))}</span>
             </li>
           ))}
         </ul>

@@ -442,3 +442,22 @@ html.native.dark .app-otp { background: #16221E; border-color: #26332E; color: #
 html.native .btn-primary:disabled { opacity: .6; }
 html.native.dark .bg-\[\#FBEAE8\] { background-color: #3A1C1A; }
 html.native.dark .app-wbtn { background: rgba(255,255,255,.08); }
+
+/* refined (ADIDX structure, Sammha spirit): calm ground, deep-green hero only on home and the auction */
+html.native body, html.native .app-root, html.native .app-root.plainbg, html.native .app-top, html.native .app-top.plain { background: #F7F6F2; }
+html.native .app-hero { background: linear-gradient(165deg, #00704B 0%, #0B3B35 55%, #0D2236 100%); }
+html.native.dark .app-hero { background: linear-gradient(165deg, #0B4D37 0%, #0B2A26 55%, #0B1A26 100%); }
+html.native .app-letter { display: grid; width: 46px; height: 46px; flex: none; place-items: center; border-radius: 13px; font-size: 20px; font-weight: 800; }
+html.native .app-letter.g { background: #E5F6ED; color: #067647; } html.native .app-letter.o { background: #FBF3E2; color: #8A6420; }
+html.native.dark .app-letter.g { background: #183A2C; color: #6FD19C; } html.native.dark .app-letter.o { background: #33291A; color: #E8C987; }
+html.native.dark .app-slide { background: #2F8F62; }
+html.native .app-utabs { display: flex; gap: 20px; overflow-x: auto; border-bottom: 1px solid #E3E8EC; white-space: nowrap; scrollbar-width: none; }
+html.native .app-utabs button { padding: 10px 0; border-bottom: 2.5px solid transparent; font-size: 14.5px; color: #526671; }
+html.native .app-utabs button.on { border-bottom-color: #006B45; color: #172B35; font-weight: 800; }
+html.native.dark .app-utabs { border-color: #26332E; } html.native.dark .app-utabs button { color: #A9B8B1; } html.native.dark .app-utabs button.on { color: #E8EEEB; border-color: #6FD19C; }
+html.native .app-chip.on { background: #172B35; border-color: #172B35; color: #fff; }
+html.native.dark .app-chip.on { background: #E8EEEB; border-color: #E8EEEB; color: #0E1714; }
+html.native .app-row-save { display: grid; height: 44px; width: 40px; flex: none; place-items: center; margin-inline-end: 4px; color: #98A2B3; }
+html.native .app-row-save.on { color: #C99532; }
+html.native .app-card.app-warn { border-color: #F5C2BE; background: #FEF3F2; }
+html.native.dark .app-card.app-warn { border-color: #5A2622; background: #2A1615; color: #F3D9D6; }

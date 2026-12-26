@@ -311,6 +311,8 @@ export interface AuctionView {
   auction: Auction
   bids: Bid[]
   mine?: AuctionMine
+  /** how many people follow the auction (a count only) */
+  watchers?: number
 }
 
 export interface ReservedName {
